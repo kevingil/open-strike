@@ -182,7 +182,7 @@ fn start(
     });
     socket.set_nonblocking(true).unwrap();
     info!(
-        "strike-server {} listening on udp/{bind_addr} ({} on {}, {} bots, {} seats)",
+        "open-strike-server {} listening on udp/{bind_addr} ({} on {}, {} bots, {} seats)",
         args.server_id,
         args.mode.name(),
         args.map.name(),
@@ -774,7 +774,7 @@ fn finished(
     }
 }
 
-/// Entry point for the `strike-server` binary.
+/// Entry point for the `open-strike-server` binary.
 pub fn run() {
     App::new()
         .add_plugins(
