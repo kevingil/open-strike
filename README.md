@@ -131,6 +131,8 @@ On Fly, one Machine publishes TCP `7777` and UDP `27015`. Allocate a dedicated I
 
 See the [tools and development guide](tools/README.md) for rebuilding assets, working with audio, and capturing screenshots.
 
+Implemented features and parity targets are listed in the [roadmap](docs/ROADMAP.md).
+
 To exercise accounts, friends, and joining a match with two clients:
 
 ```sh
