@@ -20,12 +20,12 @@ if curl -fsS "${HUB_URL}/v1/health" >/dev/null 2>&1; then
     exit 0
 fi
 
-echo "building strike-hub and strike-server"
+echo "building strike-hub and open-strike-server"
 cargo build --locked -p strike-hub
-cargo build --locked --bin strike-server --no-default-features
+cargo build --locked --bin open-strike-server --no-default-features
 
 HUB_BIN="${STRIKE_HUB_BIN:-$ROOT/target/debug/strike-hub}"
-SERVER_BIN="${STRIKE_SERVER_BIN:-$ROOT/target/debug/strike-server}"
+SERVER_BIN="${STRIKE_SERVER_BIN:-$ROOT/target/debug/open-strike-server}"
 
 export STRIKE_HUB_DB="${STRIKE_HUB_DB:-$STACK_DIR/hub.db}"
 export STRIKE_HUB_LISTEN="${STRIKE_HUB_LISTEN:-0.0.0.0:7777}"
@@ -112,7 +112,7 @@ run_stack() {
         fi
         if [ "${STRIKE_STACK_SERVER}" != "0" ]; then
             if [ -z "${SERVER_PID}" ] || ! kill -0 "${SERVER_PID}" 2>/dev/null; then
-                echo "strike-server exited; restarting in 2s" >&2
+                echo "open-strike-server exited; restarting in 2s" >&2
                 sleep 2
                 start_server
             fi
