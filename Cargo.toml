@@ -18,8 +18,8 @@ name = "open-strike"
 path = "src/main.rs"
 
 [[bin]]
-name = "strike-server"
-path = "src/bin/strike_server.rs"
+name = "open-strike-server"
+path = "src/bin/open_strike_server.rs"
 
 [features]
 default = ["dynamic_bevy"]

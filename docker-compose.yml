@@ -28,7 +28,7 @@ services:
       STRIKE_SERVER_KEY: ${STRIKE_SERVER_KEY:-dev}
       XDG_RUNTIME_DIR: /tmp
     command:
-      - ./strike-server
+      - ./open-strike-server
       - --hub
       - http://hub:7777
       - --port

@@ -9,7 +9,7 @@ Statuses come from `src/`, `crates/strike-hub`, `assets/` manifests, `tools/READ
 `GameMode` has three variants. Local scored matches use a 10 minute clock, a score limit of 50, and a 3 second respawn. Bot difficulty defaults to Easy. An online server uses a 10 minute clock, a score limit of 40, 6 bots, and 12 human seats. The welcome message includes the server clock and score limit, and the client ignores them. Both defaults are 10 minutes, so the clock matches. The server ends the match at 40 points. A local match ends at 50.
 
 - Team deathmatch (`tdm`). Local Play starts this and only this: one human and five bots, team kills, respawn. Online Play has a team-deathmatch button, which sends the mode and no map. A newly spawned server uses the hub default map key `dust2`. The menu scenario starts this mode.
-- Deathmatch (`dm`). Online Play has a deathmatch button, with the same server clock, score, bots, and seats. `strike-server` starts this mode when `--mode` is omitted. Everyone is hostile, and the winner is the player with the most kills. Local Play cannot start it. If something else sets the mode, the local match spawns one human and seven bots and still uses the local 10 minutes and 50.
+- Deathmatch (`dm`). Online Play has a deathmatch button, with the same server clock, score, bots, and seats. `open-strike-server` starts this mode when `--mode` is omitted. Everyone is hostile, and the winner is the player with the most kills. Local Play cannot start it. If something else sets the mode, the local match spawns one human and seven bots and still uses the local 10 minutes and 50.
 - Freemode (`free`). The lifecycle diagnostic selects it when the map is warehouse: one player, a grid of targets, and the clock and score limit do not end the match. Local Play and online Play have no button for it. The server accepts `--mode free`.
 
 ## Game modes
@@ -57,11 +57,11 @@ Every gun id has magazine size, reserve, fire interval, reload time, damage, ran
 | Distinct fire modes | todo | No burst, no automatic-versus-semi switch, no shotgun pattern, no scope zoom, no silenced tracer. |
 | Movement accuracy | todo | Shift sprints (6.2 m/s). Walk is 4.5 m/s, crouch is 2.3 m/s, jump speed is 6.0. Accuracy does not change with speed, crouch, or airtime. There is no quiet walk. |
 | Carried primary and secondary | todo | The buy screen has five slots per category per side. Spawn reads one gun from that list. |
-| Online loadout | todo | `strike-server` spawns the attacker standard rifle and the default knife for every human and bot. |
+| Online loadout | todo | `open-strike-server` spawns the attacker standard rifle and the default knife for every human and bot. |
 
 ## Gun checklist
 
-33 guns. That is every non-knife `WeaponId::key()`, and it matches the gun keys in `tools/weapon_catalog.py` (`WEAPONS`, plus the local `ak47`). `assets/config/equipment.json` lists grenades and equipment, not guns. When a gun is added, add a row for its `WeaponId::key()` and set the boxes from `stats()`, `world_path()`, `has_viewmodel()`, the loadout weapon list, and the id `strike-server` passes to `spawn_actor`.
+33 guns. That is every non-knife `WeaponId::key()`, and it matches the gun keys in `tools/weapon_catalog.py` (`WEAPONS`, plus the local `ak47`). `assets/config/equipment.json` lists grenades and equipment, not guns. When a gun is added, add a row for its `WeaponId::key()` and set the boxes from `stats()`, `world_path()`, `has_viewmodel()`, the loadout weapon list, and the id `open-strike-server` passes to `spawn_actor`.
 
 `[x]` is present and `[ ]` is absent. The viewmodel box is `[x]` only for an animated first-person rig. Every other gun still parents its world mesh on the camera, with no fire or reload animation. Every gun can be placed in a buy slot. "Default" in the notes means it is one of the five prefilled slots for that side.
 
@@ -236,7 +236,7 @@ Each item is one issue. Order inside a phase is the suggested order, because lat
 ### Now
 
 1. Carry a primary and a secondary in the match, with a slot key for the secondary. Keep melee on 3.
-2. Make `strike-server` arm humans with the loadout gun and knife the client already sends for local play.
+2. Make `open-strike-server` arm humans with the loadout gun and knife the client already sends for local play.
 3. Make match find require the requested map, and spawn a server when none is open on that map.
 4. Add free-for-all deathmatch to the local Play controls. The mode already exists.
 5. Record a team win from the team score in team modes. Keep most-kills for free-for-all.

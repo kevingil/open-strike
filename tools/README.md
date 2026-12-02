@@ -161,7 +161,7 @@ does not remove previously committed files from history or prevent `git add -f`.
 ## Online play
 
 Online matches use three processes: `strike-hub` (accounts, friends, presence and the match
-server registry), `strike-server` (a headless match running the same simulation as the client)
+server registry), `open-strike-server` (a headless match running the same simulation as the client)
 and the game client. Everything is configured from the client; there is no web dashboard.
 
 ### Local hub
@@ -198,11 +198,11 @@ To run the same processes on the host:
 
 ```sh
 # Optional: build the match server so the hub can spawn games
-cargo build --locked --bin strike-server
+cargo build --locked --bin open-strike-server
 
 # Hub: SQLite file on localhost
 STRIKE_HUB_DB=hub.db STRIKE_HUB_LISTEN=127.0.0.1:7777 STRIKE_SERVER_KEY=dev \
-STRIKE_SERVER_BIN=target/debug/strike-server STRIKE_SERVER_HOST=127.0.0.1 \
+STRIKE_SERVER_BIN=target/debug/open-strike-server STRIKE_SERVER_HOST=127.0.0.1 \
 cargo run --locked -p strike-hub
 
 # Client: point it at the local hub, then create an account or sign in from the sidebar
@@ -221,7 +221,7 @@ STRIKE_HUB_DB=hub.db cargo run --locked -p strike-hub -- bootstrap-admin <userna
 ```sh
 # Hub: SQLite file, plain HTTP, spawns a match server per game when STRIKE_SERVER_BIN is set.
 STRIKE_HUB_DB=hub.db STRIKE_HUB_LISTEN=0.0.0.0:7777 STRIKE_SERVER_KEY=change-me \
-STRIKE_SERVER_BIN=target/debug/strike-server STRIKE_SERVER_HOST=<public ip> \
+STRIKE_SERVER_BIN=target/debug/open-strike-server STRIKE_SERVER_HOST=<public ip> \
 cargo run --locked -p strike-hub
 
 # Client: point it at the hub, then sign in or create an account from the sidebar.
@@ -234,7 +234,7 @@ username or the email. The sidebar searches players by username, sends and accep
 requests, shows presence, and joins a friend's match. When the hub is unreachable the
 sidebar shows a red badge and disables social controls; local play is unaffected.
 
-`strike-server --hub <url> --port <udp port> --mode dm|tdm --map dust2 --bots 6 --max-players 12`
+`open-strike-server --hub <url> --port <udp port> --mode dm|tdm --map dust2 --bots 6 --max-players 12`
 runs a standalone match; without `--hub` it accepts any join ticket as a display name for
 LAN testing. `STRIKE_SERVER_BIND` selects the UDP bind host (`0.0.0.0` locally,
 `fly-global-services` on Fly). It needs a GPU adapter for Bevy's render plugin (software Vulkan such as

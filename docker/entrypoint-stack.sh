@@ -54,7 +54,7 @@ if ! curl -fsS "${HUB_URL}/v1/health" >/dev/null 2>&1; then
 fi
 
 start_server() {
-    ./strike-server \
+    ./open-strike-server \
         --hub "${HUB_URL}" \
         --port "${PORT}" \
         --advertise "${ADVERTISE}" \
@@ -77,7 +77,7 @@ while true; do
     fi
     if [ "${RUN_SERVER}" != "0" ]; then
         if [ -z "${SERVER_PID}" ] || ! kill -0 "${SERVER_PID}" 2>/dev/null; then
-            echo "strike-server exited; restarting in 2s" >&2
+            echo "open-strike-server exited; restarting in 2s" >&2
             sleep 2
             start_server
         fi

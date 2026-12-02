@@ -101,9 +101,9 @@ tools/run-stack.sh --detach
 Or build the match server and launch the hub manually:
 
 ```sh
-cargo build --locked --bin strike-server
+cargo build --locked --bin open-strike-server
 STRIKE_HUB_DB=hub.db STRIKE_HUB_LISTEN=127.0.0.1:7777 STRIKE_SERVER_KEY=dev \
-STRIKE_SERVER_BIN=target/debug/strike-server STRIKE_SERVER_HOST=127.0.0.1 \
+STRIKE_SERVER_BIN=target/debug/open-strike-server STRIKE_SERVER_HOST=127.0.0.1 \
 cargo run --locked -p strike-hub
 ```
 

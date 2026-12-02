@@ -43,9 +43,9 @@ COPY src ./src
 COPY assets/audio/generated/catalog.ron ./assets/audio/generated/catalog.ron
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/src/target \
-    cargo build --locked --release --bin strike-server --no-default-features \
+    cargo build --locked --release --bin open-strike-server --no-default-features \
     && mkdir -p /out \
-    && cp /src/target/release/strike-server /out/
+    && cp /src/target/release/open-strike-server /out/
 
 FROM debian:bookworm-slim AS server
 RUN apt-get update && apt-get install -y --no-install-recommends \
@@ -62,7 +62,7 @@ ENV STRIKE_SERVER_KEY=dev \
     WGPU_BACKEND=vulkan \
     WGPU_POWER_PREF=low
 EXPOSE 27015/udp
-CMD ["./strike-server", "--hub", "http://hub:7777", "--port", "27015", "--advertise", "127.0.0.1", "--mode", "tdm", "--map", "dust2", "--bots", "6"]
+CMD ["./open-strike-server", "--hub", "http://hub:7777", "--port", "27015", "--advertise", "127.0.0.1", "--mode", "tdm", "--map", "dust2", "--bots", "6"]
 
 # Single VM / Fly image: both listeners in one process tree.
 FROM debian:bookworm-slim AS stack
