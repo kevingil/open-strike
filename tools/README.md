@@ -1,8 +1,8 @@
 # Tools and development
 
-Build instructions, asset scripts, audio workflows, and native diagnostics for [Open Strike](../README.md).
+Build instructions, committed assets, audio workflows, and native diagnostics for [Open Strike](../README.md).
 
-Run all commands below from the repository root. Generated art and default audio are included; rebuilding them is optional.
+Run all commands below from the repository root. Generated art and default audio are included.
 
 ## Run the game
 
@@ -24,7 +24,7 @@ cargo build --locked --bin open-strike
 
 `rust-toolchain.toml` pins `nightly-2026-01-02` (Rust 1.94 nightly), matching the compiler used for the locked build. Keep Cargo.lock. The stack remains Bevy 0.16.1, Rapier integration 0.30 and bevy_fps_controller 0.16. macOS builds require Apple's command-line developer tools and a working Metal device. The first build needs network access for the pinned compiler and locked crates.
 
-Run from the repository so `assets/` resolves. Generated GLBs are included; Blender is only required when rebuilding art. Development uses Bevy dynamic linking, so prefer `cargo run` rather than launching the bare binary without Cargo's library environment. Release packaging and other platforms have not been validated.
+Run from the repository so `assets/` resolves. Generated GLBs are included under `assets/generated/`. Development uses Bevy dynamic linking, so prefer `cargo run` rather than launching the bare binary without Cargo's library environment. Release packaging and other platforms have not been validated.
 
 ## Ownership and extension points
 
@@ -39,70 +39,17 @@ Run from the repository so `assets/` resolves. Generated GLBs are included; Blen
 
 Dust2 uses authored spawns, callouts and patrol destinations. A collision-checked graph is generated at load time, including floor layers under bridges. Bots use graph paths, line of sight, reaction delay and local passing behavior; they fire, reload and respawn through the same systems as the human.
 
-## Rebuild generated art
+## Generated art
 
-Original models and animation sources are preserved. Do not use the old scene-mutating repair scripts as an export workflow. The supported pipeline requires Blender **4.2 LTS**:
-
-```sh
-blender --background --factory-startup --python tools/export_assets.py -- characters
-blender --background --factory-startup --python tools/export_assets.py -- weapon
-python3 tools/download_catalog.py
-blender --background --factory-startup --python-exit-code 1 --python tools/export_catalog.py
-python3 tools/export_map.py
-python3 tools/inspect_assets.py
-```
-
-On macOS, replace `blender` with `/Applications/Blender.app/Contents/MacOS/Blender` if it is not on PATH. Export characters before weapons. Catalog download needs `SKETCHFAB_TOKEN` or `SKETCHFAB_API_TOKEN`; failed downloads return a nonzero exit status. The catalog exporter checks all requested sources before exporting and refuses to generate placeholder meshes. Supply `-- <weapon keys>` to export a subset; `-- knife_stained knife_forest` rebuilds the locally authored finishes without downloads. Outputs go to `assets/generated/`; required character action bindings are recorded in `assets/config/character_clips.json`.
-
-The exporter bakes the donor's evaluated motion onto each target's own rest skeleton, authors grounded crouch/death variants, aligns the support hand, limits character textures to 2K, and exports separate world/first-person AK scenes. Weapon sockets are `WeaponGrip`, `Muzzle`, `Magazine` and `Bolt`; first-person sleeves retain their length and the rifle retains its stock. First-person reload uses weapon-space magazine insertion from below, a charging-handle pull, and a recovery pose matching idle. Body materials use a declared cloth/skin/painted-armor surface policy instead of the imported metallic response. Inspection checks scene/clip/socket/material contracts, skin joint counts and finite geometry/animation values. Blender-only imports are explicitly marked for static checking; actual export execution validates those APIs.
+Characters, weapons, menu scenes, equipment meshes, and inventory icons are committed under `assets/generated/`. The Rust build and the Docker images load those files. `WeaponId` in `src/game/config.rs` is the gun and knife list, and `world_path()` is each id's mesh. `assets/config/equipment.json` lists grenades and equipment. Required character action bindings are recorded in `assets/config/character_clips.json`.
 
 World convention: meters, +Y up, camera forward -Z. Imported characters face +Z and receive the declared visual yaw correction. Standing body height is 1.8 m, crouch height 1.4 m, radius 0.3 m. Map spawn/callout/navigation positions are map-local and receive the configured transform once. Cosmetic skeleton units never determine hitbox size.
 
 The menu has its own showcase scale and framing. Those display transforms are deliberately separate from gameplay bodies.
 
-Catalog sources currently integrated: Glock-18, USP-S, P2000, Dual Berettas,
-P250, Tec-9, Five-SeveN, CZ75, Desert Eagle, R8, MAC-10, MP9, MP7, MP5-SD,
-and UMP-45. Their generated GLBs and inventory PNGs replace the initial
-placeholders. The remaining 20 downloaded-source catalog entries still need
-their source files and authored import profiles.
+Committed catalog meshes cover the `WeaponId` gun keys, including Glock-18, USP-S, P2000, Dual Berettas, P250, Tec-9, Five-SeveN, CZ75, Desert Eagle, R8, MAC-10, MP9, MP7, MP5-SD, and UMP-45. World GLBs and inventory PNGs are under `assets/generated/weapons/` and `assets/generated/ui/inventory/`. Those meshes already include silencer and optic edits, a plain black finish on the SSG 08, P2000, and PP-Bizon, a brushed steel karambit, Dual Beretta mirroring, and the authored stained and forest knives. Inventory previews use the weapon's side view. World GLBs keep the +Y barrel / -Z up convention expected by the catalog viewmodel transform. The karambit first-person view reflects a soft sky set up in `reflect_karambit_steel` (`src/game/weapons/viewmodel.rs`); without it, ambient light leaves the steel flat gray.
 
-The catalog exporter bakes evaluated meshes without rig helpers or inherited
-parent transforms, and uses explicit source orientations in `SOURCE_ROTATIONS`.
-P250 and MAC-10 use the assembled first animation frame; Dual Berettas use the
-complete `Group063` assembly, duplicated after normalization. MAC-10's suppressor
-is removed through its declared deform group. `scope=strip` removes only the
-optic parts each source names in `OPTICS`; iron sights and rails stay.
-`paint=black` replaces the SSG 08, P2000 and PP-Bizon skins with one plain black
-finish, and `paint=steel` gives the karambit a brushed satin steel blade with a
-painted grind line, a steel ring and a lighter black handle. Its first-person
-view reflects a soft sky set up in `reflect_karambit_steel`
-(`src/game/weapons/viewmodel.rs`); without it, ambient light leaves the steel
-flat gray. Re-run `tools/export_karambit_view.py` after re-exporting the karambit.
-When adding a source, inspect its assembled pose and side view before declaring
-its orientation; the exporter rejects sources without a profile. Inventory
-previews use the weapon's side view, while world GLBs retain the +Y barrel / -Z
-up convention expected by the catalog viewmodel transform.
-
-### Script guide
-
-| Script | Purpose |
-| --- | --- |
-| `tools/export_assets.py` | Export characters, world weapons, and menu animation clips. |
-| `tools/export_map.py` | Prepare Dust 2 and Mirage surface materials. |
-| `tools/export_mirage.py` | Join, texture-cap, and export Mirage plus its A-site menu card. |
-| `tools/export_menu.py` | Export the Dust 2 menu scene, map card, and rifle icon. |
-| `tools/weapon_catalog.py` | Approved Sketchfab UIDs and source paths for the buy-menu catalog. |
-| `tools/download_catalog.py` | Download catalog sources into `assets/models/catalog/` (`SKETCHFAB_TOKEN` or `SKETCHFAB_API_TOKEN`). |
-| `tools/export_catalog.py` | Require catalog sources, apply silencer/scope/paint edits, and write world GLBs plus inventory icons; author the stained/forest knives locally. |
-| `tools/export_inventory.py` | Render weapon previews for the inventory. |
-| `tools/export_knife.py` | Generate the default knife, character clips, portraits, and HUD icons. |
-| `tools/export_viewmodels.py` | Rebuild first-person rifle and knife variants after the base exports. |
-| `tools/export_rifle_view.py` | Rebuild only the first-person AK variants. |
-| `tools/export_reference_knife.py` | Rebuild both knife choices and reference knife icons. |
-| `tools/export_karambit_view.py` | Rebuild karambit first-person team variants: right-hand reverse grip, ring-flip draw, idle and slash. Requires the generated catalog karambit. |
-| `tools/inspect_assets.py` | Inspect generated model and animation contracts. |
-| `tools/generate_sounds.py` | Regenerate the bundled procedural sound effects. |
-| `tools/index_sounds.py` | Index optional local WAV recordings. |
+Weapon sockets on the exported scenes are `WeaponGrip`, `Muzzle`, `Magazine` and `Bolt`. First-person sleeves retain their length and the rifle retains its stock. First-person reload uses weapon-space magazine insertion from below, a charging-handle pull, and a recovery pose matching idle.
 
 ## Audio
 
@@ -110,14 +57,9 @@ The game ships with original, procedurally synthesized sound effects for firing,
 drawing the rifle, magazine removal/insertion, the charging handle, impacts and
 footsteps. They work on a fresh checkout with no downloads or private sound pack.
 The generator uses seeded noise and oscillators, without commercial recordings or
-sampled audio. Both the script and generated cues are MIT-licensed. These are
+sampled audio. The generated cues are MIT-licensed. These are
 functional prototype effects; contributors can replace them with higher-quality
 original recordings or assets with verified redistribution licenses.
-
-```sh
-# Optional: regenerate the bundled defaults using Python's standard library.
-python3 tools/generate_sounds.py
-```
 
 `assets/audio/generated/catalog.ron` maps stable gameplay IDs to WAV files.
 `provenance.json` records the generation method and checksums. `SoundLibrary`
@@ -132,10 +74,9 @@ footsteps are not yet implemented.
 Keep personal recordings under `assets/audio/local/`, which Git ignores. Give each
 WAV the relative filename matching a catalog ID—for example,
 `assets/audio/local/weapons/ak47-1.wav`. The supported import format is mono/stereo,
-8- or 16-bit PCM WAV. Index existing files; the local catalog loads automatically:
+8- or 16-bit PCM WAV. When `assets/audio/local/catalog.ron` is present, it loads automatically:
 
 ```sh
-python3 tools/index_sounds.py assets/audio/local
 OPEN_STRIKE_AUDIO_PACK=assets/audio/local/catalog.ron cargo run --locked --bin open-strike
 ```
 
@@ -143,7 +84,7 @@ Packs can override bundled IDs and add weapon-specific IDs listed in
 `src/game/weapons/audio_bindings.rs`. Missing weapon cues use the shared bundled
 fallback IDs. The restored local pack includes all downloaded weapon WAVs;
 `knife_draw.wav` and `knife_slash.wav` are explicit copies of `deploy1.wav` and
-`slash1.wav`, so reindexing preserves those bindings.
+`slash1.wav`.
 `OPEN_STRIKE_AUDIO_PACK` takes precedence over the automatic local catalog.
 Set it to `assets/audio/generated/catalog.ron` to explicitly use generated cues.
 An unreadable or malformed catalog falls back to the default pack. The existing
@@ -295,15 +236,9 @@ set one of `CSRS_CAPTURE_INVENTORY=1`, `CSRS_CAPTURE_LOADOUT=1`, or
 
 ## Menu assets and diagnostics
 
-The menu loads `generated/menu/dust2.glb`, a separately exported A-site scene with no navigation or collision dependency. The complete gameplay map loads only when starting a match. Both character rigs and first-person arms are still eagerly requested at startup; background size is not total menu residency.
+The menu loads `generated/menu/dust2.glb`, a committed A-site scene with no navigation or collision dependency. The complete gameplay map loads only when starting a match. Both character rigs and first-person arms are still eagerly requested at startup; background size is not total menu residency.
 
-```sh
-blender --background --factory-startup --python tools/export_menu.py -- scene
-blender --background --factory-startup --python tools/export_menu.py -- icon
-blender --background --factory-startup --python tools/export_assets.py -- menu
-```
-
-`scene` writes the editable `assets/menu/dust2.blend`, standalone GLB, portrait card and size manifest. It selects an explicitly bounded A-site area, applies the measured floor anchor and caps its textures at 1024 pixels. `icon` renders the existing rifle from an orthographic side view. `menu` adds/replaces the four-second `menu_hold_rifle` clip while preserving gameplay channels and meshes. A full `characters` export also authors the menu clip. The UI bundles [Roboto Condensed from Google Fonts](https://github.com/google/fonts/tree/main/ofl/robotocondensed); its license is in `assets/fonts/OFL.txt`.
+The committed scene is the standalone GLB next to the editable `assets/menu/dust2.blend`, with the portrait card and rifle icon under `assets/generated/`. It is an explicitly bounded A-site area, with the measured floor anchor and textures capped at 1024 pixels. The rifle icon is an orthographic side view. The four-second `menu_hold_rifle` clip is in the character assets and preserves gameplay channels and meshes. The UI bundles [Roboto Condensed from Google Fonts](https://github.com/google/fonts/tree/main/ofl/robotocondensed); its license is in `assets/fonts/OFL.txt`.
 
 ```sh
 RUST_LOG=info CSRS_MENU_SCENARIO=1 CSRS_CAPTURE=/tmp/menu.png CSRS_EXIT_AFTER=65 cargo run --locked --bin open-strike
@@ -313,16 +248,10 @@ This opt-in native scenario exercises menu handlers, equipping, Play, 3v3 loadin
 
 ### Default knife and HUD assets
 
-Generate the authored knife, first-person gloves, world attachment, character
-upper-body clips, portraits, and weapon/headshot icons with Blender 4.2:
-
-```sh
-/Applications/Blender.app/Contents/MacOS/Blender --background --factory-startup --python tools/export_knife.py
-```
-
-The editable source is `assets/models/weapons/default_knife.blend`. The exporter
-reads the existing AK arm and character assets without modifying them. Knife
-clips and the `KnifeGrip` socket are checked before match loading completes.
+The authored knife, first-person gloves, world attachment, character
+upper-body clips, portraits, and weapon/headshot icons are committed under
+`assets/generated/`. The editable source is `assets/models/weapons/default_knife.blend`.
+Knife clips and the `KnifeGrip` socket are checked before match loading completes.
 
 The existing native weapon-capture workflow supports `CSRS_KNIFE_DEMO=1` together
 with `CSRS_DEMO=1` and `CSRS_WEAPON_CAPTURE=<directory>`. It captures draw, idle,
@@ -341,32 +270,21 @@ The source's 4.35-second motion is retimed to the existing 2.5-second gameplay
 reload. Idle holds the source entry pose; fire adds a short whole-rig recoil.
 Local magazine sounds follow the reference; world reload sounds remain unchanged.
 
-Rebuild these variants **after** the base AK/knife exporters:
-
-```sh
-/Applications/Blender.app/Contents/MacOS/Blender --background --factory-startup --python tools/export_viewmodels.py
-```
-
-`tools/export_rifle_view.py` converts the AKM GLB directly, preserving its weights,
-inverse bind matrices and animation samples. It repairs the supplied arms' baked
-whole-mesh scale without stretching individual hand/finger segments. To rebuild
-only AK views, run it with Blender as above. Its optional `-- --existing-rifle`
-argument fits the older AK mesh and two magazine copies to the reference rig;
-the default retains the complete reference model to match its proportions.
-Knife variants preserve the supplied model's native skeleton, skin weights, wrist
-poses and animated knife attachment. `tools/export_reference_knife.py` exports
-both knife choices for Soldier and Police, plus the reference blade's world model
-and inventory/HUD icons. Its explicit source ranges are idle frames 0–40, slash
-60–80 and draw 123–145; slash timing matches the gameplay contact window.
+The committed AK views are `assets/generated/ak_view_soldier.glb` and
+`assets/generated/ak_view_police.glb`. They keep the AKM weights, inverse bind
+matrices, and animation samples, and repair the supplied arms' baked whole-mesh
+scale without stretching individual hand or finger segments. The default keeps
+the complete reference model. Knife variants are
+`assets/generated/knife_view_{soldier,police}.glb` and
+`assets/generated/reference_knife_view_{soldier,police}.glb`. They preserve the
+supplied model's native skeleton, skin weights, wrist poses, and animated knife
+attachment. Reference knife idle is frames 0–40, slash 60–80, and draw 123–145;
+slash timing matches the gameplay contact window. The reference blade's world
+model and inventory/HUD icons are committed beside those views.
 
 Choose **Default Knife** or **Reference Knife** under **Load Out → Equipment →
 Knife · Both teams**. The selection applies to both characters, survives respawn,
 and is equipped with `3` (or previous weapon). Weapon damage and reach are shared.
-To regenerate just the knife assets:
-
-```sh
-/Applications/Blender.app/Contents/MacOS/Blender --background --factory-startup --python tools/export_reference_knife.py
-```
 
 Add `CSRS_REFERENCE_KNIFE=1` to the native knife capture command to inspect the
 reference blade, and `CSRS_TEAM=defender` to inspect Police. See
@@ -377,14 +295,7 @@ reference blade, and `CSRS_TEAM=defender` to inspect Police. See
 `assets/config/equipment.json` owns the ten fixed inventory entries, their side
 availability, original model credits/checksums, and explicit export composition.
 The original downloaded GLBs live under ignored `assets/models/catalog/{key}/`.
-Rebuild all equipment meshes and textured cards, or supply specific item keys:
-
-```sh
-/Applications/Blender.app/Contents/MacOS/Blender --background --factory-startup \
-  --python tools/export_equipment.py -- flashbang smoke kevlar_helmet
-```
-
-Outputs are `assets/generated/equipment/{key}.glb` and
+Committed outputs are `assets/generated/equipment/{key}.glb` and
 `assets/generated/ui/inventory/{key}.png`. The grenade and Equipment inventory
 categories use those cards; Load Out shows the fixed equipment for the selected
 side. Defuse kit is defender-only, bomb is attacker-only. Kevlar and helmets are

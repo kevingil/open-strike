@@ -1,6 +1,6 @@
 {
   "license": "MIT",
-  "generator": "tools/generate_sounds.py",
+  "generator": "procedural synthesis; WAV outputs committed in this directory",
   "inputs": "Deterministic seeded noise and sine oscillators; no source recordings.",
   "sample_rate": 44100,
   "clips": {

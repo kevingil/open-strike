@@ -61,7 +61,7 @@ Every gun id has magazine size, reserve, fire interval, reload time, damage, ran
 
 ## Gun checklist
 
-33 guns. That is every non-knife `WeaponId::key()`, and it matches the gun keys in `tools/weapon_catalog.py` (`WEAPONS`, plus the local `ak47`). `assets/config/equipment.json` lists grenades and equipment, not guns. When a gun is added, add a row for its `WeaponId::key()` and set the boxes from `stats()`, `world_path()`, `has_viewmodel()`, the loadout weapon list, and the id `open-strike-server` passes to `spawn_actor`.
+33 guns. That is every non-knife `WeaponId::key()` from `WeaponId::guns()` in `src/game/config.rs`. Each key's world mesh is the committed path from `world_path()`: `ak47` is `assets/generated/ak_world.glb`, and the other guns are `assets/generated/weapons/{key}.glb`. `assets/config/equipment.json` lists grenades and equipment, not guns. When a gun is added, add a row for its `WeaponId::key()` and set the boxes from `stats()`, `world_path()`, `has_viewmodel()`, the loadout weapon list, and the id `open-strike-server` passes to `spawn_actor`.
 
 `[x]` is present and `[ ]` is absent. The viewmodel box is `[x]` only for an animated first-person rig. Every other gun still parents its world mesh on the camera, with no fire or reload animation. Every gun can be placed in a buy slot. "Default" in the notes means it is one of the five prefilled slots for that side.
 
@@ -223,8 +223,8 @@ Missing for a full roster: one short defender shotgun. The other generic slots i
 
 | Feature | Status | Notes |
 | --- | --- | --- |
-| Original code, docs, and generated audio | done | MIT. The generator, parameters, and checksums are in the audio tree. |
-| Original knife geometry and headshot glyph | done | Authored in the knife exporter. MIT. |
+| Original code, docs, and generated audio | done | MIT. Parameters and checksums are in `assets/audio/generated/provenance.json`. The WAV files are committed beside it. |
+| Original knife geometry and headshot glyph | done | Original geometry and glyph in the committed knife meshes. MIT. |
 | Third-party maps, characters, and gun meshes | partial | Credits are in the README and `ASSET_LICENSES.md`. That file says provenance is not clearance to publish, and that an attribution on a model page does not prove the uploader owned the underlying content. |
 | Equipment meshes | partial | Ten sources with CC BY 4.0 metadata and checksums in `assets/config/equipment.json`. Derived previews keep those terms. They are still menu art. |
 | Private recordings | done | Local and private packs are gitignored. The audio docs say they must not be added to a public build without permission. |
@@ -288,7 +288,7 @@ Items 25–29 come before any party queue or skill rating. A ranked result is on
 42. Add three more layouts with cleared licenses: a hostage interior, a vertical site, and a two-floor industrial site.
 43. Add the missing short defender shotgun once a mesh with a known license exists.
 44. Add per-weapon recoil patterns and penetration on the hitscan query.
-45. Add surface footsteps, round stingers, and bomb tones with the procedural generator.
+45. Add surface footsteps, round stingers, and bomb tones as original audio under `assets/audio/generated/`.
 46. Add key rebinding, window mode, and crosshair settings.
 47. Add in-game admin actions that call the existing hub ban routes, plus kick and map change.
 48. Finish the license review in `ASSET_LICENSES.md` before a public build of the competitive modes.
