@@ -1,7 +1,7 @@
 # Audio packs
 
 `generated/` contains the original MIT-licensed default cues and their provenance.
-Rebuild with `python3 tools/generate_sounds.py`; no external inputs are needed.
+The WAV files are committed; playing them needs no external inputs.
 
 `csgo/` and `local/` are explicitly ignored by Git. Other audio directories are
 trackable by default. Keep private recordings in one of those ignored directories.
@@ -14,15 +14,14 @@ Catalog paths are relative to `assets/`. Packs may add IDs beyond
 `src/game/weapons/audio_bindings.rs` and preserve the downloaded filenames.
 Missing IDs and missing files use generated defaults. An unreadable or malformed
 catalog falls back to the complete default pack. Invalid audio encoding remains
-an asset-loading error; use `tools/index_sounds.py` to validate your local WAVs.
+an asset-loading error. A local pack is a `catalog.ron` next to the WAVs.
 
 This override is a development convenience, not a grant of redistribution rights.
 
 The restored local pack contains the WAVs from `~/Downloads/weapons/` under
 `local/weapons/`, plus impact and walking cues from the existing private pack.
 `local/weapons/knife_draw.wav` is a copy of `deploy1.wav` and
-`local/weapons/knife_slash.wav` is a copy of `slash1.wav`; these explicit aliases
-survive reindexing with `python3 tools/index_sounds.py assets/audio/local`.
+`local/weapons/knife_slash.wav` is a copy of `slash1.wav`.
 The local catalog and recordings remain ignored by Git.
 
 The default local walking cue is `misc/step_test_loop`, mapped to
