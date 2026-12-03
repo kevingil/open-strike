@@ -1,4 +1,4 @@
-// Original procedural cues. Regenerate with tools/generate_sounds.py.
+// Original procedural cues. WAV files in this directory are committed.
 {
     "physics/drywall_footstep1": (path: "audio/generated/footstep_1.wav", channels: 1, sample_rate: 44100, bits_per_sample: 16, frames: 8379, sha256: "55cefa1136e38fe192e308b024b7067e8181ed310c694f23e4fba7283e9223cd"),
     "physics/drywall_footstep2": (path: "audio/generated/footstep_2.wav", channels: 1, sample_rate: 44100, bits_per_sample: 16, frames: 8379, sha256: "794aa8c69894b60df506b9016a159250657759e8d335a6ee5a498bde9305f776"),
