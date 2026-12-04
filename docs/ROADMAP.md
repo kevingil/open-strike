@@ -165,7 +165,6 @@ Missing for a full roster: one short defender shotgun. The other generic slots i
 | Map vote | todo | No veto. Find does not send the map the player selected. |
 | 5v5 competitive queue | todo | Default online rooms are deathmatch or team deathmatch, up to 12 players, with bots filling space. |
 | Abandon penalty | todo | Leaving does not change the stored record beyond whatever kills were already reported at match end. |
-| Browser spectate on the hub | todo | A server-side spectator camera is rendered and streamed as video (for example WebRTC) on the hub site. Viewers need no install or game download. Players still use the game client. Brand and discovery. Prerequisites: server-authoritative state, a headless spectator render and encoder, a hub web frontend, and TLS on the hub. |
 
 ## Spectating and replay
 
@@ -175,6 +174,7 @@ Missing for a full roster: one short defender shotgun. The other generic slots i
 | Follow spectate and free camera | todo | Observer cameras exist only as asset-inspection diagnostics. |
 | Caster overview | todo | No X-ray, no directed camera, no roster overlay for a non-player. |
 | Demo record and playback | todo | Snapshot events let a client catch up on recent kills and shots. They are not written to a demo file. |
+| Browser spectate on the hub | todo | A server-side spectator camera is rendered and streamed as video (for example WebRTC) on the hub site. Viewers need no install or game download. Players still use the game client. Brand and discovery. Prerequisites: server-authoritative state, a headless spectator render and encoder, a hub web frontend, and TLS on the hub. |
 
 ## UI and UX
 
