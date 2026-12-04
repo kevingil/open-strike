@@ -17,6 +17,9 @@ crates/strike-hub/hub.db-*
 /.stack/
 /.pair/
 
+# wasm-bindgen output for the browser client. Page source stays in web/.
+/web/dist/
+
 # Private planning files
 .plans/
 .cursor/

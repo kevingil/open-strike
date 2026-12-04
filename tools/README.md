@@ -24,12 +24,47 @@ cargo build --locked --bin open-strike
 
 `rust-toolchain.toml` pins `nightly-2026-01-02` (Rust 1.94 nightly), matching the compiler used for the locked build. Keep Cargo.lock. The stack remains Bevy 0.16.1, Rapier integration 0.30 and bevy_fps_controller 0.16. macOS builds require Apple's command-line developer tools and a working Metal device. The first build needs network access for the pinned compiler and locked crates.
 
+## Browser client
+
+The native build is unchanged: `cargo build --locked` still enables dynamic linking. The browser client is a separate target.
+
+```sh
+tools/build-web.sh          # WebGL2, release
+tools/build-web.sh webgpu   # WebGPU instead of WebGL2
+tools/serve-web.py          # http://127.0.0.1:8080
+```
+
+`tools/build-web.sh` runs:
+
+```sh
+cargo build --locked --release --target wasm32-unknown-unknown \
+  --no-default-features --features web --bin open-strike
+wasm-bindgen --out-name open-strike --out-dir web/dist --target web \
+  target/wasm32-unknown-unknown/release/open-strike.wasm
+```
+
+Install `wasm-bindgen-cli` 0.2.106 so it matches `Cargo.lock`. `.cargo/config.toml` sets the wasm `getrandom` backend and `web_sys_unstable_apis` (required by the WebGPU build). If you override `RUSTFLAGS`, keep both `--cfg` values.
+
+`--no-default-features` turns off `dynamic_bevy`. SQLite (`rusqlite` / bundled `libsqlite3-sys`) and hub HTTP (`ureq` / rustls) are target dependencies of the native build only, so they are not compiled for `wasm32-unknown-unknown`. The page keeps settings in memory for the session. IndexedDB, OPFS, or sqlite-wasm can replace that later. Hub calls fail immediately with a transport error.
+
+The page skips the menu and loads a local team deathmatch on the default map. World meshes are the spawn rifles (AK and M4) plus the knives, not the rest of the catalog. The match still fetches the map, the character rigs, and the viewmodels level validation already requires. Menu code that runs at startup still requests inventory icons and map cards. `tools/serve-web.py` logs each response size to `OPEN_STRIKE_WEB_LOG` (default `/tmp/open-strike-web-bytes.log`).
+
+While a match is running, the page exposes `window.__openStrike` with `state`, `loadMs` (navigation to the first playing frame, from `performance.now()`), `avgMs`, `p95Ms` (60 playing frames after 15 warmup frames), `backend`, and `device`. To sample input, set `window.__openStrikeInputAt = performance.now()` and dispatch Space to the canvas. The client writes `inputToFrameEndMs` for the frame that observes the key. That is CPU time through the end of the frame, not a photon measurement. Set `CSRS_FRAME_STATS=1` to log the same frame summary from a native run.
+
+Not in this build:
+
+- Match traffic is still a UDP socket in the native client. A browser client needs WebTransport or WebRTC. Snapshots are bincode messages up to 60,000 bytes and keep up to 64 events; a browser datagram is about 1,200 bytes, so a live snapshot has to be split or shrunk.
+- The hub client needs HTTPS and CORS. This build does not send hub HTTP.
+- Persistent accounts need browser storage.
+- Meshes and textures are still uncompressed GLBs. meshopt, Draco, and KTX2, plus streaming, are what make the download smaller.
+- This target is `wasm32-unknown-unknown` without atomics or shared memory, so Rust threads do not run. A threaded build needs those link flags plus cross-origin isolation. Bevy's own `multi_threaded` default stays on in the dependency and does not create a wasm worker pool in this build.
+
 Run from the repository so `assets/` resolves. Generated GLBs are included under `assets/generated/`. Development uses Bevy dynamic linking, so prefer `cargo run` rather than launching the bare binary without Cargo's library environment. Release packaging and other platforms have not been validated.
 
 ## Ownership and extension points
 
 - `src/game/config.rs` owns settings, supported loadouts, map choice and match defaults; menus edit these resources.
-- `src/game/local.rs` owns the client SQLite store (`~/.config/open-strike/local.db`): hub session, settings, and loadout.
+- `src/game/local.rs` owns the client store (`~/.config/open-strike/local.db` on native): hub session, settings, and loadout. The browser build keeps those keys in memory.
 - `src/game/level/level.rs` owns map loading, required asset validation, collision readiness and recoverable loading errors. Pause preserves the session. Menu/restart removes session entities.
 - `src/game/player/input.rs` and `src/game/bots/` produce per-actor controller/weapon intents. Movement, Rapier, combat and match rules run in an explicit 60 Hz order.
 - `src/game/matchplay/` owns health, armor, teams, deaths, score, spawn protection and respawn. `src/game/weapons/` owns accepted shots, cadence, ammo, reload, hit queries and presentation events.

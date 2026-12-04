@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Open Strike</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        background: #111;
+        overflow: hidden;
+      }
+      #bevy {
+        width: 100%;
+        height: 100%;
+        display: block;
+        outline: none;
+      }
+    </style>
+  </head>
+  <body>
+    <canvas id="bevy" tabindex="0"></canvas>
+    <script type="module">
+      const canvas = document.getElementById("bevy");
+      canvas.addEventListener("pointerdown", () => canvas.focus());
+      window.__openStrike = { state: "booting" };
+      const init = await import("./open-strike.js");
+      await init.default();
+      canvas.focus();
+    </script>
+  </body>
+</html>
