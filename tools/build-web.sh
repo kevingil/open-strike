@@ -16,4 +16,4 @@ wasm-bindgen --out-name open-strike --out-dir web/dist --target web \
 cp web/index.html web/dist/index.html
 # The client fetches /assets/... from the same origin as the page.
 ln -sfn ../../assets web/dist/assets
-echo "Browser client is in web/dist. Serve that directory with any static server that follows symlinks."
+echo "Browser client is in web/dist. Serve it with: cargo run --locked -p serve-web"

@@ -42,12 +42,13 @@ wasm-bindgen --out-name open-strike --out-dir web/dist --target web \
   target/wasm32-unknown-unknown/release/open-strike.wasm
 ```
 
-It copies `web/index.html` into `web/dist` and symlinks `web/dist/assets` to the repository `assets/` directory, so one static root serves the page and the files the client fetches. The server has to follow that symlink and send `.wasm` as `application/wasm`. [`miniserve`](https://github.com/svenstaro/miniserve) is a small Rust static server that does both:
+It copies `web/index.html` into `web/dist` and symlinks `web/dist/assets` to the repository `assets/` directory, so one static root serves the page and the files the client fetches. `serve-web` is the Rust static server for that directory. It follows the asset symlink and sends `.wasm` as `application/wasm`. From the repository root:
 
 ```sh
-cargo install miniserve
-miniserve --follow-symlinks -p 8080 web/dist
+cargo run --locked -p serve-web
 ```
+
+It listens on `0.0.0.0:$PORT` (default 8080). `OPEN_STRIKE_WEB_ROOT` overrides the directory (default `web/dist`).
 
 Install `wasm-bindgen-cli` 0.2.106 so it matches `Cargo.lock`. `.cargo/config.toml` sets the wasm `getrandom` backend and `web_sys_unstable_apis` (required by the WebGPU build). If you override `RUSTFLAGS`, keep both `--cfg` values.
 
