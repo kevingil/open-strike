@@ -7,7 +7,7 @@ description = "Open-source first-person tactical shooter"
 exclude = ["assets/audio/csgo/**", "assets/audio/local/**"]
 
 [workspace]
-members = [".", "crates/strike-hub"]
+members = [".", "crates/strike-hub", "crates/serve-web"]
 
 [lib]
 name = "open_strike"
