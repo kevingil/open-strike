@@ -34,6 +34,22 @@ pub fn load_gltf(
         server.load(path.to_string())
     }
 }
+/// World meshes fetched before the first match. The browser build keeps the
+/// rifles both teams spawn with and the knives the loadout can select. The rest
+/// of the catalog stays on disk until a later download step.
+pub fn startup_world_weapons(reduced: bool) -> Vec<WeaponId> {
+    if reduced {
+        vec![
+            WeaponId::AK47,
+            WeaponId::M4a4,
+            WeaponId::DefaultKnife,
+            WeaponId::ReferenceKnife,
+        ]
+    } else {
+        WeaponId::ALL.to_vec()
+    }
+}
+
 pub fn load_assets(
     mut commands: Commands,
     server: Res<AssetServer>,
@@ -41,7 +57,7 @@ pub fn load_assets(
 ) {
     let role = role.map(|r| *r).unwrap_or_default();
     let load = |path: &str| load_gltf(&server, role, path);
-    let worlds = WeaponId::ALL
+    let worlds = startup_world_weapons(cfg!(feature = "web"))
         .into_iter()
         .map(|weapon| (weapon, load(weapon.world_path())))
         .collect();
@@ -124,5 +140,23 @@ impl GameAssets {
                     None
                 }
             })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reduced_startup_keeps_spawn_rifles_and_drops_the_catalog() {
+        let full = startup_world_weapons(false);
+        let reduced = startup_world_weapons(true);
+        assert_eq!(full.len(), WeaponId::ALL.len());
+        assert!(reduced.len() * 2 < full.len());
+        for weapon in [WeaponId::AK47, WeaponId::M4a4, WeaponId::DefaultKnife] {
+            assert!(reduced.contains(&weapon), "{weapon:?}");
+        }
+        assert!(!reduced.contains(&WeaponId::Awp));
+        assert!(!reduced.contains(&WeaponId::Negev));
     }
 }

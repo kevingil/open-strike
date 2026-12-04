@@ -133,10 +133,11 @@ fn load_level(
     context: ReadRapierContext,
 ) {
     let (tick, time, game, sounds, net, role) = runtime;
-    if time.elapsed_secs() - status.started > 60.0 {
-        status.message =
-            "Loading timed out after 60 seconds. Check the required assets and collision geometry."
-                .into();
+    let limit_secs = if cfg!(feature = "web") { 180.0 } else { 60.0 };
+    if time.elapsed_secs() - status.started > limit_secs {
+        status.message = format!(
+            "Loading timed out after {limit_secs:.0} seconds. Check the required assets and collision geometry."
+        );
         next.set(GameState::LoadFailed);
         return;
     }

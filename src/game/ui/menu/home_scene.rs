@@ -1,4 +1,8 @@
 use debug::*;
+#[cfg(not(target_arch = "wasm32"))]
+use std::time::Instant;
+#[cfg(target_arch = "wasm32")]
+use web_time::Instant;
 
 use bevy::{
     core_pipeline::bloom::Bloom,
@@ -103,7 +107,7 @@ struct HomePlayerModel;
 struct MenuBackground;
 #[derive(Component)]
 struct BackgroundLoad {
-    started: std::time::Instant,
+    started: Instant,
     reported: bool,
 }
 
@@ -322,7 +326,7 @@ fn setup_home_scene(
         HomeSceneEntity,
         MenuBackground,
         BackgroundLoad {
-            started: std::time::Instant::now(),
+            started: Instant::now(),
             reported: false,
         },
         SceneRoot(asset_server.load(path)),

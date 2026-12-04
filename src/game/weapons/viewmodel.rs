@@ -266,11 +266,21 @@ pub fn bind_scenes(
             if names.get(entity).is_ok_and(|n| n.as_str() == socket) {
                 // The menu pose is authored for the AK. Other catalog assets
                 // must not delay or prevent its attachment.
-                let wanted = WeaponId::ALL
-                    .into_iter()
-                    .filter(|weapon_id| showcase.is_none() || *weapon_id == WeaponId::AK47);
+                let wanted: Vec<WeaponId> = if cfg!(feature = "web") {
+                    let mut ids: Vec<WeaponId> = assets.worlds.keys().copied().collect();
+                    if showcase.is_some() {
+                        ids.retain(|weapon_id| *weapon_id == WeaponId::AK47);
+                    }
+                    ids
+                } else {
+                    WeaponId::ALL
+                        .into_iter()
+                        .filter(|weapon_id| showcase.is_none() || *weapon_id == WeaponId::AK47)
+                        .collect()
+                };
                 if wanted
-                    .clone()
+                    .iter()
+                    .copied()
                     .any(|weapon_id| gltfs.get(assets.world(weapon_id)).is_none())
                 {
                     break;
