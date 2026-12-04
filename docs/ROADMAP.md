@@ -165,6 +165,7 @@ Missing for a full roster: one short defender shotgun. The other generic slots i
 | Map vote | todo | No veto. Find does not send the map the player selected. |
 | 5v5 competitive queue | todo | Default online rooms are deathmatch or team deathmatch, up to 12 players, with bots filling space. |
 | Abandon penalty | todo | Leaving does not change the stored record beyond whatever kills were already reported at match end. |
+| Browser spectate on the hub | todo | A server-side spectator camera is rendered and streamed as video (for example WebRTC) on the hub site. Viewers need no install or game download. Players still use the game client. Brand and discovery. Prerequisites: server-authoritative state, a headless spectator render and encoder, a hub web frontend, and TLS on the hub. |
 
 ## Spectating and replay
 
@@ -292,6 +293,7 @@ Items 25–29 come before any party queue or skill rating. A ranked result is on
 46. Add key rebinding, window mode, and crosshair settings.
 47. Add in-game admin actions that call the existing hub ban routes, plus kick and map change.
 48. Finish the license review in `ASSET_LICENSES.md` before a public build of the competitive modes.
+49. Add browser spectating on the hub site: stream a server-side spectator camera of live matches as video (for example WebRTC). Viewers need no install or game download, and players still use the game client. Brand and discovery. Prerequisites: server-authoritative state, a headless spectator render and encoder, a hub web frontend, and TLS on the hub.
 
 ## Open questions
 
