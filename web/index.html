@@ -25,6 +25,7 @@
       const canvas = document.getElementById("bevy");
       canvas.addEventListener("pointerdown", () => canvas.focus());
       window.__openStrike = { state: "booting" };
+      performance.setResourceTimingBufferSize(4096);
       const init = await import("./open-strike.js");
       await init.default();
       canvas.focus();

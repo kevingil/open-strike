@@ -1,5 +1,5 @@
 //! Opt-in frame timing. The browser build always enables it. Native builds enable
-//! it with `CSRS_FRAME_STATS=1` and otherwise add no systems.
+//! it with `OPEN_STRIKE_FRAME_STATS=1` and otherwise add no systems.
 use crate::game::{level::level::LoadingStatus, GameState};
 use bevy::prelude::*;
 #[cfg(not(target_arch = "wasm32"))]
@@ -72,7 +72,7 @@ pub struct ProbePlugin;
 
 impl Plugin for ProbePlugin {
     fn build(&self, app: &mut App) {
-        let enabled = cfg!(feature = "web") || std::env::var_os("CSRS_FRAME_STATS").is_some();
+        let enabled = cfg!(feature = "web") || std::env::var_os("OPEN_STRIKE_FRAME_STATS").is_some();
         if !enabled {
             return;
         }
@@ -190,6 +190,26 @@ fn input_stamp_ms() -> Option<f64> {
     }
 }
 
+/// Sum of `decodedBodySize` for resource-timing entries. Same-origin file bytes,
+/// without response headers. The buffer is raised here so a long asset list is kept.
+#[cfg(target_arch = "wasm32")]
+fn downloaded_bytes() -> (f64, f64) {
+    use wasm_bindgen::JsCast;
+    let Some(performance) = web_sys::window().and_then(|window| window.performance()) else {
+        return (0.0, 0.0);
+    };
+    performance.set_resource_timing_buffer_size(4096);
+    let entries = performance.get_entries_by_type("resource");
+    let mut bytes = 0.0;
+    for entry in entries.iter() {
+        let Ok(timing) = entry.dyn_into::<web_sys::PerformanceResourceTiming>() else {
+            continue;
+        };
+        bytes += timing.decoded_body_size();
+    }
+    (bytes, f64::from(entries.length()))
+}
+
 fn publish(probe: &Probe, state: &GameState, message: &str) {
     #[cfg(target_arch = "wasm32")]
     {
@@ -218,6 +238,9 @@ fn publish(probe: &Probe, state: &GameState, message: &str) {
         set("backend", JsValue::from_str(&probe.backend.backend));
         set("device", JsValue::from_str(&probe.backend.name));
         set("deviceType", JsValue::from_str(&probe.backend.device_type));
+        let (bytes, resources) = downloaded_bytes();
+        set("bytes", JsValue::from_f64(bytes));
+        set("resourceCount", JsValue::from_f64(resources));
         let _ = js_sys::Reflect::set(window.as_ref(), &JsValue::from_str("__openStrike"), &report);
     }
     #[cfg(not(target_arch = "wasm32"))]

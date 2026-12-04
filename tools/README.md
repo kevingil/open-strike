@@ -31,7 +31,6 @@ The native build is unchanged: `cargo build --locked` still enables dynamic link
 ```sh
 tools/build-web.sh          # WebGL2, release
 tools/build-web.sh webgpu   # WebGPU instead of WebGL2
-tools/serve-web.py          # http://127.0.0.1:8080
 ```
 
 `tools/build-web.sh` runs:
@@ -43,13 +42,20 @@ wasm-bindgen --out-name open-strike --out-dir web/dist --target web \
   target/wasm32-unknown-unknown/release/open-strike.wasm
 ```
 
+It copies `web/index.html` into `web/dist` and symlinks `web/dist/assets` to the repository `assets/` directory, so one static root serves the page and the files the client fetches. The server has to follow that symlink and send `.wasm` as `application/wasm`. [`miniserve`](https://github.com/svenstaro/miniserve) is a small Rust static server that does both:
+
+```sh
+cargo install miniserve
+miniserve --follow-symlinks -p 8080 web/dist
+```
+
 Install `wasm-bindgen-cli` 0.2.106 so it matches `Cargo.lock`. `.cargo/config.toml` sets the wasm `getrandom` backend and `web_sys_unstable_apis` (required by the WebGPU build). If you override `RUSTFLAGS`, keep both `--cfg` values.
 
 `--no-default-features` turns off `dynamic_bevy`. SQLite (`rusqlite` / bundled `libsqlite3-sys`) and hub HTTP (`ureq` / rustls) are target dependencies of the native build only, so they are not compiled for `wasm32-unknown-unknown`. The page keeps settings in memory for the session. IndexedDB, OPFS, or sqlite-wasm can replace that later. Hub calls fail immediately with a transport error.
 
-The page skips the menu and loads a local team deathmatch on the default map. World meshes are the spawn rifles (AK and M4) plus the knives, not the rest of the catalog. The match still fetches the map, the character rigs, and the viewmodels level validation already requires. Menu code that runs at startup still requests inventory icons and map cards. `tools/serve-web.py` logs each response size to `OPEN_STRIKE_WEB_LOG` (default `/tmp/open-strike-web-bytes.log`).
+The page skips the menu and loads a local team deathmatch on the default map. World meshes are the spawn rifles (AK and M4) plus the knives, not the rest of the catalog. The match still fetches the map, the character rigs, and the viewmodels level validation already requires. Menu code that runs at startup still requests inventory icons and map cards.
 
-While a match is running, the page exposes `window.__openStrike` with `state`, `loadMs` (navigation to the first playing frame, from `performance.now()`), `avgMs`, `p95Ms` (60 playing frames after 15 warmup frames), `backend`, and `device`. To sample input, set `window.__openStrikeInputAt = performance.now()` and dispatch Space to the canvas. The client writes `inputToFrameEndMs` for the frame that observes the key. That is CPU time through the end of the frame, not a photon measurement. Set `CSRS_FRAME_STATS=1` to log the same frame summary from a native run.
+While a match is running, the page exposes `window.__openStrike` with `state`, `loadMs` (navigation to the first playing frame, from `performance.now()`), `avgMs`, `p95Ms` (60 playing frames after 15 warmup frames), `backend`, `device`, `bytes`, and `resourceCount`. `bytes` is the sum of `decodedBodySize` from `performance.getEntriesByType('resource')`. The page raises that buffer to 4096 entries before the wasm loads. To sample input, set `window.__openStrikeInputAt = performance.now()` and dispatch Space to the canvas. The client writes `inputToFrameEndMs` for the frame that observes the key. That is CPU time through the end of the frame, not a photon measurement. Set `OPEN_STRIKE_FRAME_STATS=1` to log the same frame summary from a native run.
 
 Not in this build:
 
