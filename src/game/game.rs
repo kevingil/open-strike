@@ -117,8 +117,16 @@ impl Plugin for GamePlugin {
             crate::game::hub::HubPlugin,
             crate::game::net::client::NetClientPlugin,
             ui::UiPlugin,
+            crate::game::probe::ProbePlugin,
         ));
+        #[cfg(feature = "web")]
+        app.add_systems(Startup, web_autostart);
     }
+}
+
+#[cfg(feature = "web")]
+fn web_autostart(mut next: ResMut<NextState<GameState>>) {
+    next.set(GameState::Loading);
 }
 
 /// The dedicated match server: core simulation driven by remote inputs, no presentation.

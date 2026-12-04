@@ -1,4 +1,6 @@
-//! Client SQLite store: hub session, settings, and loadout.
+//! Client store: hub session, settings, and loadout.
+//! Native builds persist it in SQLite. The browser build keeps the same keys in
+//! memory for the page session. IndexedDB, OPFS, or sqlite-wasm is a later step.
 use crate::game::{
     config::{
         BotDifficulty, BuyCategory, GameConfig, PlayerLoadout, PlayerSettings, SideBuyLoadout,
@@ -7,12 +9,20 @@ use crate::game::{
     player::skins::{PlayerSide, SkinId},
 };
 use bevy::prelude::*;
+#[cfg(not(target_arch = "wasm32"))]
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use std::{
+    collections::HashMap,
     path::PathBuf,
     sync::{Arc, Mutex},
 };
+
+enum Store {
+    #[cfg(not(target_arch = "wasm32"))]
+    Sqlite(Connection),
+    Memory(HashMap<String, String>),
+}
 
 pub const KEY_HUB: &str = "hub";
 const KEY_SETTINGS: &str = "settings";
@@ -21,14 +31,29 @@ const BUY_DEFAULTS_VERSION: u32 = 1;
 
 #[derive(Clone, Resource)]
 pub struct LocalDb {
-    conn: Arc<Mutex<Connection>>,
+    conn: Arc<Mutex<Store>>,
 }
 
 impl LocalDb {
     fn open() -> Self {
-        Self::open_path(&db_path())
+        #[cfg(target_arch = "wasm32")]
+        {
+            Self::open_memory()
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            Self::open_path(&db_path())
+        }
     }
 
+    /// Session store with no filesystem. Used by the browser build and by tests.
+    pub fn open_memory() -> Self {
+        Self {
+            conn: Arc::new(Mutex::new(Store::Memory(HashMap::new()))),
+        }
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
     fn open_path(path: &std::path::Path) -> Self {
         if let Some(dir) = path.parent() {
             let _ = std::fs::create_dir_all(dir);
@@ -46,7 +71,7 @@ impl LocalDb {
         )
         .expect("local db migrate");
         let db = Self {
-            conn: Arc::new(Mutex::new(conn)),
+            conn: Arc::new(Mutex::new(Store::Sqlite(conn))),
         };
         db.import_hub_json();
         db
@@ -54,25 +79,39 @@ impl LocalDb {
 
     pub fn get(&self, key: &str) -> Option<String> {
         let db = self.conn.lock().unwrap();
-        db.query_row("SELECT value FROM kv WHERE key = ?1", params![key], |row| {
-            row.get(0)
-        })
-        .optional()
-        .ok()
-        .flatten()
-    }
-
-    pub fn set(&self, key: &str, value: &str) {
-        let db = self.conn.lock().unwrap();
-        if let Err(error) = db.execute(
-            "INSERT INTO kv (key, value) VALUES (?1, ?2)
-             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-            params![key, value],
-        ) {
-            warn!("local db write {key} failed: {error}");
+        match &*db {
+            #[cfg(not(target_arch = "wasm32"))]
+            Store::Sqlite(conn) => conn
+                .query_row("SELECT value FROM kv WHERE key = ?1", params![key], |row| {
+                    row.get(0)
+                })
+                .optional()
+                .ok()
+                .flatten(),
+            Store::Memory(map) => map.get(key).cloned(),
         }
     }
 
+    pub fn set(&self, key: &str, value: &str) {
+        let mut db = self.conn.lock().unwrap();
+        match &mut *db {
+            #[cfg(not(target_arch = "wasm32"))]
+            Store::Sqlite(conn) => {
+                if let Err(error) = conn.execute(
+                    "INSERT INTO kv (key, value) VALUES (?1, ?2)
+                     ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                    params![key, value],
+                ) {
+                    warn!("local db write {key} failed: {error}");
+                }
+            }
+            Store::Memory(map) => {
+                map.insert(key.to_string(), value.to_string());
+            }
+        }
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
     fn import_hub_json(&self) {
         if self.get(KEY_HUB).is_some() {
             return;
@@ -93,6 +132,7 @@ pub fn hub_json_path() -> PathBuf {
     config_dir().join("hub.json")
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn db_path() -> PathBuf {
     if let Some(path) = std::env::var_os("STRIKE_LOCAL_DB") {
         return path.into();
@@ -244,8 +284,18 @@ fn decode_side(
         return SideBuyLoadout::for_side(player_side);
     }
     let mut side = SideBuyLoadout::empty();
-    apply_slots(&mut side, BuyCategory::Pistols, &stored.pistols, player_side);
-    apply_slots(&mut side, BuyCategory::MidTier, &stored.mid_tier, player_side);
+    apply_slots(
+        &mut side,
+        BuyCategory::Pistols,
+        &stored.pistols,
+        player_side,
+    );
+    apply_slots(
+        &mut side,
+        BuyCategory::MidTier,
+        &stored.mid_tier,
+        player_side,
+    );
     apply_slots(&mut side, BuyCategory::Rifles, &stored.rifles, player_side);
     if upgrade_defaults {
         let mut legacy = SideBuyLoadout::empty();
@@ -338,6 +388,7 @@ fn persist(db: Res<LocalDb>, settings: Res<PlayerSettings>, loadout: Res<PlayerL
 mod tests {
     use super::*;
 
+    #[cfg(not(target_arch = "wasm32"))]
     #[test]
     fn kv_roundtrip() {
         let path = std::env::temp_dir().join(format!(
@@ -353,5 +404,25 @@ mod tests {
         db.set(KEY_SETTINGS, r#"{"fov":90.0}"#);
         assert_eq!(db.get(KEY_SETTINGS).as_deref(), Some(r#"{"fov":90.0}"#));
         let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn memory_store_roundtrip_does_not_touch_disk() {
+        let path = std::env::temp_dir().join(format!(
+            "open-strike-memory-{}-{}.db",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let _ = std::fs::remove_file(&path);
+        let db = LocalDb::open_memory();
+        assert!(db.get(KEY_SETTINGS).is_none());
+        db.set(KEY_SETTINGS, "a");
+        db.set(KEY_SETTINGS, "b");
+        assert_eq!(db.get(KEY_SETTINGS).as_deref(), Some("b"));
+        assert!(db.get("missing").is_none());
+        assert!(!path.exists());
     }
 }

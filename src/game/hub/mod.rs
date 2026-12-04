@@ -7,7 +7,9 @@ use crate::game::{
     net::{client::ClientNet, NetRole},
     GameState,
 };
-use bevy::{prelude::*, tasks::IoTaskPool};
+use bevy::prelude::*;
+#[cfg(not(target_arch = "wasm32"))]
+use bevy::tasks::IoTaskPool;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::sync::{
@@ -224,11 +226,27 @@ impl HubClient {
         }
     }
 
-    pub fn request(&mut self, request: HubRequest, method: &'static str, path: String, body: Option<Value>) {
+    pub fn request(
+        &mut self,
+        request: HubRequest,
+        method: &'static str,
+        path: String,
+        body: Option<Value>,
+    ) {
         let url = format!("{}{}", self.url, path);
         let token = self.session.clone();
         let tx = self.tx.clone();
         self.in_flight += 1;
+        #[cfg(target_arch = "wasm32")]
+        {
+            let _ = (url, token, method, path, body);
+            let _ = tx.send(HubEvent {
+                request,
+                result: Err(unavailable_hub_error()),
+            });
+            return;
+        }
+        #[cfg(not(target_arch = "wasm32"))]
         IoTaskPool::get()
             .spawn(async move {
                 let agent = ureq::AgentBuilder::new()
@@ -244,9 +262,11 @@ impl HubClient {
                     None => req.call(),
                 };
                 let result = match response {
-                    Ok(resp) => resp
-                        .into_json::<Value>()
-                        .map_err(|e| HubError { code: "bad_response".into(), message: e.to_string(), transport: false }),
+                    Ok(resp) => resp.into_json::<Value>().map_err(|e| HubError {
+                        code: "bad_response".into(),
+                        message: e.to_string(),
+                        transport: false,
+                    }),
                     Err(ureq::Error::Status(code, resp)) => {
                         let value: Value = resp.into_json().unwrap_or(Value::Null);
                         Err(HubError {
@@ -274,17 +294,32 @@ impl HubClient {
     }
     pub fn register(&mut self, username: &str, email: &str, password: &str) {
         let body = json!({ "username": username, "email": email, "password": password, "device_label": self.device_label });
-        self.request(HubRequest::Register, "POST", "/v1/auth/register".into(), Some(body));
+        self.request(
+            HubRequest::Register,
+            "POST",
+            "/v1/auth/register".into(),
+            Some(body),
+        );
     }
     pub fn login(&mut self, identifier: &str, password: &str) {
         let body = json!({ "identifier": identifier, "password": password, "device_label": self.device_label });
-        self.request(HubRequest::Login, "POST", "/v1/auth/login".into(), Some(body));
+        self.request(
+            HubRequest::Login,
+            "POST",
+            "/v1/auth/login".into(),
+            Some(body),
+        );
     }
     pub fn me(&mut self) {
         self.request(HubRequest::Me, "GET", "/v1/auth/me".into(), None);
     }
     pub fn logout(&mut self) {
-        self.request(HubRequest::Logout, "POST", "/v1/auth/logout".into(), Some(json!({})));
+        self.request(
+            HubRequest::Logout,
+            "POST",
+            "/v1/auth/logout".into(),
+            Some(json!({})),
+        );
         self.session = None;
         self.persist();
     }
@@ -296,28 +331,68 @@ impl HubClient {
             .chars()
             .filter(|c| c.is_ascii_alphanumeric() || *c == '_')
             .collect();
-        self.request(HubRequest::Search, "GET", format!("/v1/friends/search?q={q}"), None);
+        self.request(
+            HubRequest::Search,
+            "GET",
+            format!("/v1/friends/search?q={q}"),
+            None,
+        );
     }
     pub fn friend_request(&mut self, username: &str) {
-        self.request(HubRequest::FriendRequest(username.into()), "POST", "/v1/friends/request".into(), Some(json!({ "username": username })));
+        self.request(
+            HubRequest::FriendRequest(username.into()),
+            "POST",
+            "/v1/friends/request".into(),
+            Some(json!({ "username": username })),
+        );
     }
     pub fn accept(&mut self, username: &str) {
-        self.request(HubRequest::Accept(username.into()), "POST", "/v1/friends/accept".into(), Some(json!({ "username": username })));
+        self.request(
+            HubRequest::Accept(username.into()),
+            "POST",
+            "/v1/friends/accept".into(),
+            Some(json!({ "username": username })),
+        );
     }
     pub fn decline(&mut self, username: &str) {
-        self.request(HubRequest::Decline(username.into()), "POST", "/v1/friends/decline".into(), Some(json!({ "username": username })));
+        self.request(
+            HubRequest::Decline(username.into()),
+            "POST",
+            "/v1/friends/decline".into(),
+            Some(json!({ "username": username })),
+        );
     }
     pub fn remove(&mut self, username: &str) {
-        self.request(HubRequest::Remove(username.into()), "DELETE", format!("/v1/friends/{username}"), None);
+        self.request(
+            HubRequest::Remove(username.into()),
+            "DELETE",
+            format!("/v1/friends/{username}"),
+            None,
+        );
     }
     pub fn presence(&mut self, state: &str) {
-        self.request(HubRequest::Presence, "POST", "/v1/presence".into(), Some(json!({ "state": state })));
+        self.request(
+            HubRequest::Presence,
+            "POST",
+            "/v1/presence".into(),
+            Some(json!({ "state": state })),
+        );
     }
     pub fn find_match(&mut self, mode: GameMode) {
-        self.request(HubRequest::FindMatch(mode.clone()), "POST", "/v1/match/find".into(), Some(json!({ "mode": mode.key() })));
+        self.request(
+            HubRequest::FindMatch(mode.clone()),
+            "POST",
+            "/v1/match/find".into(),
+            Some(json!({ "mode": mode.key() })),
+        );
     }
     pub fn join_match(&mut self, server_id: &str) {
-        self.request(HubRequest::JoinMatch(server_id.into()), "POST", "/v1/match/join".into(), Some(json!({ "server_id": server_id })));
+        self.request(
+            HubRequest::JoinMatch(server_id.into()),
+            "POST",
+            "/v1/match/join".into(),
+            Some(json!({ "server_id": server_id })),
+        );
     }
 }
 
@@ -325,6 +400,18 @@ impl HubClient {
 struct Timers {
     friends: Timer,
     presence: Timer,
+}
+
+/// Hub HTTP is not compiled for wasm32. ureq/rustls need a native stack, and the
+/// browser client does not send hub requests. HTTPS, CORS, and browser storage
+/// are a later step.
+#[cfg(any(test, target_arch = "wasm32"))]
+pub fn unavailable_hub_error() -> HubError {
+    HubError {
+        code: "unsupported".into(),
+        message: "Hub HTTP is not available in the browser build".into(),
+        transport: true,
+    }
 }
 
 pub struct HubPlugin;
@@ -342,7 +429,14 @@ impl Plugin for HubPlugin {
             .add_systems(Startup, setup)
             .add_systems(
                 Update,
-                (poll_responses, apply_events, health_loop, periodic, start_pending_match).chain(),
+                (
+                    poll_responses,
+                    apply_events,
+                    health_loop,
+                    periodic,
+                    start_pending_match,
+                )
+                    .chain(),
             )
             .add_systems(OnEnter(GameState::MainMenu), presence_menu);
     }
@@ -412,12 +506,20 @@ fn apply_events(
                 health.retry_at = now + health.backoff;
                 health.backoff = (health.backoff * 2.0).min(60.0);
                 *session = match std::mem::take(&mut *session) {
-                    HubSession::LoggedIn(a) | HubSession::Offline(Some(a)) => HubSession::Offline(Some(a)),
+                    HubSession::LoggedIn(a) | HubSession::Offline(Some(a)) => {
+                        HubSession::Offline(Some(a))
+                    }
                     HubSession::Connecting => HubSession::Offline(None),
                     HubSession::NoHub => HubSession::NoHub,
                     _ => HubSession::Offline(None),
                 };
-                if matches!(event.request, HubRequest::Login | HubRequest::Register | HubRequest::FindMatch(_) | HubRequest::JoinMatch(_)) {
+                if matches!(
+                    event.request,
+                    HubRequest::Login
+                        | HubRequest::Register
+                        | HubRequest::FindMatch(_)
+                        | HubRequest::JoinMatch(_)
+                ) {
                     forms.busy = false;
                     forms.error = Some("Hub unreachable, try again".into());
                     forms.version += 1;
@@ -447,13 +549,14 @@ fn apply_events(
                 }
             }
             (HubRequest::Register | HubRequest::Login, Ok(value)) => {
-                let account: Account = serde_json::from_value(value["account"].clone()).unwrap_or(Account {
-                    id: 0,
-                    username: "?".into(),
-                    display_name: "?".into(),
-                    role: "player".into(),
-                    email: None,
-                });
+                let account: Account =
+                    serde_json::from_value(value["account"].clone()).unwrap_or(Account {
+                        id: 0,
+                        username: "?".into(),
+                        display_name: "?".into(),
+                        role: "player".into(),
+                        email: None,
+                    });
                 client.session = value["session"].as_str().map(str::to_string);
                 client.username = Some(account.username.clone());
                 client.persist();
@@ -512,10 +615,17 @@ fn apply_events(
                 }
             }
             (HubRequest::Search, Ok(value)) => {
-                friends.search_results = serde_json::from_value(value["results"].clone()).unwrap_or_default();
+                friends.search_results =
+                    serde_json::from_value(value["results"].clone()).unwrap_or_default();
                 friends.version += 1;
             }
-            (HubRequest::FriendRequest(_) | HubRequest::Accept(_) | HubRequest::Decline(_) | HubRequest::Remove(_), _) => {
+            (
+                HubRequest::FriendRequest(_)
+                | HubRequest::Accept(_)
+                | HubRequest::Decline(_)
+                | HubRequest::Remove(_),
+                _,
+            ) => {
                 client.friends();
                 if !friends.search_query_sent.is_empty() {
                     let q = friends.search_query_sent.clone();
@@ -531,7 +641,10 @@ fn apply_events(
                     port: server["port"].as_u64().unwrap_or(27015) as u16,
                     ticket: value["ticket"].as_str().unwrap_or_default().to_string(),
                     mode: mode.clone(),
-                    map: server["map"].as_str().and_then(MapId::from_key).unwrap_or_default(),
+                    map: server["map"]
+                        .as_str()
+                        .and_then(MapId::from_key)
+                        .unwrap_or_default(),
                     server_id: server["server_id"].as_str().unwrap_or_default().to_string(),
                 });
             }
@@ -543,8 +656,14 @@ fn apply_events(
                     host: server["host"].as_str().unwrap_or("127.0.0.1").to_string(),
                     port: server["port"].as_u64().unwrap_or(27015) as u16,
                     ticket: value["ticket"].as_str().unwrap_or_default().to_string(),
-                    mode: server["mode"].as_str().and_then(GameMode::from_key).unwrap_or_default(),
-                    map: server["map"].as_str().and_then(MapId::from_key).unwrap_or_default(),
+                    mode: server["mode"]
+                        .as_str()
+                        .and_then(GameMode::from_key)
+                        .unwrap_or_default(),
+                    map: server["map"]
+                        .as_str()
+                        .and_then(MapId::from_key)
+                        .unwrap_or_default(),
                     server_id: server["server_id"].as_str().unwrap_or_default().to_string(),
                 });
             }
@@ -565,7 +684,11 @@ fn apply_events(
     }
 }
 
-fn health_loop(client: Option<ResMut<HubClient>>, mut health: ResMut<HubHealth>, time: Res<Time<Real>>) {
+fn health_loop(
+    client: Option<ResMut<HubClient>>,
+    mut health: ResMut<HubHealth>,
+    time: Res<Time<Real>>,
+) {
     let Some(mut client) = client else { return };
     let now = time.elapsed_secs_f64();
     if !health.online && !health.checking && now >= health.retry_at {
@@ -590,7 +713,11 @@ fn periodic(
         client.friends();
     }
     if timers.presence.tick(time.delta()).just_finished() {
-        client.presence(if *state.get() == GameState::MainMenu { "in_menu" } else { "online" });
+        client.presence(if *state.get() == GameState::MainMenu {
+            "in_menu"
+        } else {
+            "online"
+        });
     }
 }
 
@@ -627,7 +754,10 @@ fn start_pending_match(
             config.map = pending.map.clone();
             *role = NetRole::Client;
             commands.insert_resource(net);
-            info!("joining {} at {}:{}", pending.server_id, pending.host, pending.port);
+            info!(
+                "joining {} at {}:{}",
+                pending.server_id, pending.host, pending.port
+            );
             next.set(GameState::Loading);
         }
         Err(error) => {
@@ -636,4 +766,17 @@ fn start_pending_match(
         }
     }
     commands.remove_resource::<PendingMatch>();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn browser_hub_http_is_a_transport_failure() {
+        let error = unavailable_hub_error();
+        assert!(error.transport);
+        assert_eq!(error.code, "unsupported");
+        assert!(!error.message.is_empty());
+    }
 }

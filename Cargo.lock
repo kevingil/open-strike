@@ -3876,11 +3876,16 @@ dependencies = [
  "bevy_fps_controller",
  "bevy_rapier3d",
  "bincode",
+ "getrandom 0.2.16",
+ "js-sys",
  "rand",
  "rusqlite",
  "serde",
  "serde_json",
  "ureq",
+ "wasm-bindgen",
+ "web-sys",
+ "web-time",
 ]
 
 [[package]]
@@ -4647,6 +4652,10 @@ dependencies = [
  "ryu",
  "serde",
 ]
+
+[[package]]
+name = "serve-web"
+version = "0.1.0"
 
 [[package]]
 name = "sharded-slab"

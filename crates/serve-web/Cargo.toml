@@ -1,0 +1,11 @@
+[package]
+name = "serve-web"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+publish = false
+description = "Static server for the Open Strike browser package"
+
+[[bin]]
+name = "serve-web"
+path = "src/main.rs"

@@ -1,17 +1,18 @@
-use bevy::{
-    prelude::*,
-    window::{MonitorSelection, PrimaryWindow, WindowMode, WindowResolution},
-};
+use bevy::prelude::*;
+#[cfg(not(feature = "web"))]
+use bevy::window::{MonitorSelection, PrimaryWindow, WindowMode, WindowResolution};
 
 use crate::game::cursor::*;
 pub struct WindowSettingsPlugin;
 impl Plugin for WindowSettingsPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(cursor::CursorPlugin)
-            .add_systems(PreStartup, init_window);
+        app.add_plugins(cursor::CursorPlugin);
+        #[cfg(not(feature = "web"))]
+        app.add_systems(PreStartup, init_window);
     }
 }
 
+#[cfg(not(feature = "web"))]
 fn init_window(mut window_query: Query<&mut Window, With<PrimaryWindow>>) {
     if let Ok(mut window) = window_query.single_mut() {
         window.title = "Open Strike".into();

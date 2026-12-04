@@ -206,9 +206,15 @@ fn start(
             "key": args.key, "server_id": args.server_id, "host": args.advertise, "port": args.port,
             "mode": args.mode.key(), "map": args.map.key(), "max_players": args.max_players,
         });
+        #[cfg(not(target_arch = "wasm32"))]
         match ureq::post(&format!("{hub}/v1/servers/register")).send_json(body) {
             Ok(_) => info!("registered with hub {hub}"),
             Err(e) => error!("hub registration failed: {e}"),
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            let _ = (hub, body);
+            error!("hub registration skipped: hub HTTP is not compiled for wasm");
         }
     }
     next.set(GameState::Loading);
@@ -302,22 +308,30 @@ fn verify_ticket(args: &ServerArgs, ticket: &str) -> Result<(i64, String), Strin
         // Without a hub the ticket is the display name (LAN / development).
         return Ok((0, ticket.chars().take(20).collect()));
     };
-    let response = ureq::post(&format!(
-        "{hub}/v1/servers/{}/verify_ticket",
-        args.server_id
-    ))
-    .send_json(serde_json::json!({ "key": args.key, "ticket": ticket }))
-    .map_err(|e| format!("ticket rejected: {e}"))?;
-    let value: serde_json::Value = response.into_json().map_err(|e| e.to_string())?;
-    let account = &value["account"];
-    Ok((
-        account["id"].as_i64().unwrap_or(0),
-        account["display_name"]
-            .as_str()
-            .or(account["username"].as_str())
-            .unwrap_or("PLAYER")
-            .to_string(),
-    ))
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let response = ureq::post(&format!(
+            "{hub}/v1/servers/{}/verify_ticket",
+            args.server_id
+        ))
+        .send_json(serde_json::json!({ "key": args.key, "ticket": ticket }))
+        .map_err(|e| format!("ticket rejected: {e}"))?;
+        let value: serde_json::Value = response.into_json().map_err(|e| e.to_string())?;
+        let account = &value["account"];
+        Ok((
+            account["id"].as_i64().unwrap_or(0),
+            account["display_name"]
+                .as_str()
+                .or(account["username"].as_str())
+                .unwrap_or("PLAYER")
+                .to_string(),
+        ))
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        let _ = (hub, args, ticket);
+        Err("hub HTTP is not compiled for wasm".into())
+    }
 }
 
 fn receive_idle(net: Option<ResMut<ServerNet>>, time: Res<Time<bevy::time::Real>>) {
@@ -721,10 +735,15 @@ fn heartbeat(
         .map(|c| c.account_id)
         .collect();
     let body = serde_json::json!({ "key": args.key, "phase": phase, "players": players });
+    #[cfg(not(target_arch = "wasm32"))]
     if let Err(e) =
         ureq::post(&format!("{hub}/v1/servers/{}/heartbeat", args.server_id)).send_json(body)
     {
         warn!("heartbeat failed: {e}");
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        let _ = (hub, body);
     }
 }
 
@@ -764,8 +783,11 @@ fn finished(
                 })
                 .collect();
             let body = serde_json::json!({ "key": args.key, "results": results });
+            #[cfg(not(target_arch = "wasm32"))]
             let _ =
                 ureq::post(&format!("{hub}/v1/servers/{}/report", args.server_id)).send_json(body);
+            #[cfg(target_arch = "wasm32")]
+            let _ = (hub, body);
         }
     }
     if now - started > 12.0 {
