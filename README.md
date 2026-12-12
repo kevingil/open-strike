@@ -2,21 +2,21 @@
 
 Open Strike is an open-source tactical FPS built with Rust and Bevy. Play eight modes against bots across Inferno, Mirage, Solstice and Dust 2, or join friends online for Team Deathmatch and Free for All.
 
-| Home | Mirage · A courtyard | Inferno · B fountain |
+| Home | Mirage · A courtyard | Inferno · Banana |
 | :---: | :---: | :---: |
-| [![Home](docs/screenshots/menu.png)](docs/screenshots/menu.png) | [![Mirage · A courtyard](docs/screenshots/mirage-a.png)](docs/screenshots/mirage-a.png) | [![Inferno · B fountain](docs/screenshots/inferno-fountain.png)](docs/screenshots/inferno-fountain.png) |
+| [![Home](docs/screenshots/menu.png)](docs/screenshots/menu.png) | [![Mirage · A courtyard](docs/screenshots/mirage-a.png)](docs/screenshots/mirage-a.png) | [![Inferno · Banana](docs/screenshots/inferno-banana.png)](docs/screenshots/inferno-banana.png) |
 | **Map selection** | **Mirage · Market** | **Solstice · Wingman** |
 | [![Map selection](docs/screenshots/maps.png)](docs/screenshots/maps.png) | [![Mirage · Market](docs/screenshots/mirage-mid.png)](docs/screenshots/mirage-mid.png) | [![Solstice · Wingman](docs/screenshots/solstice.png)](docs/screenshots/solstice.png) |
 
 ## Videos
 
-| Inferno | Mirage | First and third person |
-| :---: | :---: | :---: |
-| [![Inferno video preview](docs/videos/inferno.gif)](docs/videos/inferno.mp4) | [![Mirage video preview](docs/videos/mirage.gif)](docs/videos/mirage.mp4) | [![First and third person video preview](docs/videos/animation.gif)](docs/videos/animation.mp4) |
+| [Inferno · Banana with the AK · 8s](docs/videos/inferno-ak.mp4) | [First and third person · 8s](docs/videos/animation.mp4) |
+| :---: | :---: |
+| [![Moving through Banana, firing and reloading the AK](docs/videos/inferno-ak.gif)](docs/videos/inferno-ak.mp4) | [![Paired animation views](docs/videos/animation.gif)](docs/videos/animation.mp4) |
+| **[Inferno tour · 18s](docs/videos/inferno.mp4)** | **[Mirage tour · 18s](docs/videos/mirage.mp4)** |
+| [![Inferno and gameplay](docs/videos/inferno.gif)](docs/videos/inferno.mp4) | [![Mirage and gameplay](docs/videos/mirage.gif)](docs/videos/mirage.mp4) |
 
-[▶ Inferno · 18s](docs/videos/inferno.mp4) · [▶ Mirage · 18s](docs/videos/mirage.mp4) · [▶ Animation comparison · 8s](docs/videos/animation.mp4)
-
-[Street map](docs/screenshots/inferno-layout.svg) · [Fountain reflections](docs/screenshots/inferno-water.png) · [Citrus market](docs/screenshots/inferno-market.png) · [Lantern alley](docs/screenshots/mirage-east.png) · [Pottery shop](docs/screenshots/mirage-souk.png) · [Inferno gameplay](docs/screenshots/inferno.png) · [Mirage gameplay](docs/screenshots/mirage-world.png)
+[Street map](docs/screenshots/inferno-layout.svg) · [B fountain](docs/screenshots/inferno-fountain.png) · [Fountain reflections](docs/screenshots/inferno-water.png) · [Citrus market](docs/screenshots/inferno-market.png) · [Lantern alley](docs/screenshots/mirage-east.png) · [Pottery shop](docs/screenshots/mirage-souk.png) · [Inferno gameplay](docs/screenshots/inferno.png) · [Mirage gameplay](docs/screenshots/mirage-world.png)
 
 ## Matches
 
