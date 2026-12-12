@@ -1,3 +1,10 @@
+mod catalog;
+mod dual;
+mod motion;
+mod support;
+pub use dual::animate as animate_dual;
+pub use support::align_support_arm;
+
 use super::{WeaponState, KNIFE};
 use crate::game::{
     assets::GameAssets,
@@ -18,7 +25,10 @@ use bevy::{
         view::RenderLayers,
     },
 };
-use bevy_fps_controller::controller::RenderPlayer;
+use bevy_fps_controller::controller::{FpsController, FpsControllerInput, RenderPlayer};
+use bevy_rapier3d::prelude::Velocity;
+use catalog::RigPart;
+use motion::ViewMotion;
 
 // Stretch the native 1.33-second holding loop to four seconds.
 const KNIFE_IDLE_SPEED: f32 = 1.0 / 3.0;
@@ -28,9 +38,9 @@ pub struct ViewModel {
     actor: Entity,
     weapon_id: WeaponId,
     skin_index: usize,
+    dual_side: Option<u64>,
     last_action: u64,
-    last_equip: u64,
-    was_visible: bool,
+    equipped: Option<(WeaponId, u64, u32)>,
     first_person: bool,
     player: Option<Entity>,
     last_reload: bool,
@@ -39,6 +49,27 @@ pub struct ViewModel {
     reload_duration: f32,
     slash_duration: f32,
 }
+
+impl ViewModel {
+    fn new(actor: Entity, weapon_id: WeaponId, skin: Option<usize>) -> Self {
+        Self {
+            actor,
+            weapon_id,
+            skin_index: skin.unwrap_or(0),
+            first_person: skin.is_some(),
+            player: None,
+            dual_side: None,
+            last_action: 0,
+            equipped: None,
+            last_reload: false,
+            last_shot: 0,
+            nodes: Vec::new(),
+            reload_duration: 0.0,
+            slash_duration: 0.0,
+        }
+    }
+}
+
 #[derive(Component)]
 pub struct LayersBound;
 #[derive(Component)]
@@ -47,7 +78,47 @@ pub struct WorldWeapon;
 pub struct FlashBound;
 #[derive(Component)]
 pub struct MuzzleFlash {
+    dual_side: Option<u64>,
     actor: Entity,
+    weapon_id: WeaponId,
+    last_shot: u64,
+}
+
+// Three feathered fans keep the brief glow visible from both cameras.
+// Zero alpha at the rim lets the scene show through between the streaks.
+fn flash_sprite() -> Mesh {
+    let mut positions = Vec::new();
+    let mut normals = Vec::new();
+    let mut colors = Vec::new();
+    for (u, v) in [(Vec3::X, Vec3::Y), (Vec3::Y, Vec3::Z), (Vec3::Z, Vec3::X)] {
+        let edge = |i: usize| {
+            let angle = (i % 32) as f32 * std::f32::consts::TAU / 32.;
+            let radius = if i % 4 == 0 {
+                0.048
+            } else {
+                0.017 + 0.006 * angle.sin()
+            };
+            (u * angle.cos() + v * angle.sin()) * radius
+        };
+        for i in 0..32 {
+            for point in [Vec3::ZERO, edge(i), edge(i + 1)] {
+                positions.push(point.to_array());
+                normals.push(u.cross(v).to_array());
+                colors.push(if point == Vec3::ZERO {
+                    [2.8_f32, 1.85, 0.69, 0.92]
+                } else {
+                    [0.93, 0.14, 0.012, 0.]
+                });
+            }
+        }
+    }
+    Mesh::new(
+        bevy::render::render_resource::PrimitiveTopology::TriangleList,
+        RenderAssetUsages::RENDER_WORLD,
+    )
+    .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, positions)
+    .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, normals)
+    .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, colors)
 }
 
 pub fn bind_muzzles(
@@ -62,10 +133,10 @@ pub fn bind_muzzles(
     let (mesh, material) = shared
         .get_or_insert_with(|| {
             (
-                meshes.add(Sphere::new(0.04)),
+                meshes.add(flash_sprite()),
                 materials.add(StandardMaterial {
-                    base_color: Color::srgb(1.0, 0.7, 0.15),
-                    emissive: LinearRgba::rgb(8.0, 3.0, 0.3),
+                    alpha_mode: AlphaMode::Add,
+                    cull_mode: None,
                     unlit: true,
                     ..default()
                 }),
@@ -82,10 +153,17 @@ pub fn bind_muzzles(
             .find(|e| names.get(*e).is_ok_and(|n| n.as_str() == "Muzzle"))
         {
             commands.entity(socket).with_child((
-                MuzzleFlash { actor: model.actor },
+                bevy::pbr::NotShadowCaster,
+                MuzzleFlash {
+                    dual_side: model.dual_side,
+                    actor: model.actor,
+                    weapon_id: model.weapon_id,
+                    last_shot: 0,
+                },
                 Mesh3d(mesh.clone()),
                 MeshMaterial3d(material.clone()),
-                Transform::from_scale(Vec3::new(1.0, 1.0, 2.5)),
+                Transform::from_translation(catalog::flash_offset(model.weapon_id))
+                    .with_scale(Vec3::new(1.0, 1.0, 2.5)),
                 Visibility::Hidden,
                 RenderLayers::layer(if model.first_person { 1 } else { 0 }),
                 bevy::render::view::NoFrustumCulling,
@@ -96,13 +174,23 @@ pub fn bind_muzzles(
 }
 pub fn animate_flashes(
     weapons: Query<(&WeaponState, &Combatant)>,
-    mut flashes: Query<(&MuzzleFlash, &mut Visibility)>,
+    mut flashes: Query<(&mut MuzzleFlash, &mut Visibility, &mut Transform)>,
 ) {
-    for (flash, mut visibility) in &mut flashes {
-        *visibility = if weapons
-            .get(flash.actor)
-            .is_ok_and(|(w, a)| a.alive() && w.flash_remaining > 0.035)
-        {
+    for (mut flash, mut visibility, mut pose) in &mut flashes {
+        *visibility = if weapons.get(flash.actor).is_ok_and(|(w, a)| {
+            if !a.alive() || w.active != flash.weapon_id {
+                return false;
+            }
+            // A long display frame can cover the entire bright interval.
+            // Still present one pulse if the event is fresh.
+            let fresh = w.shots > flash.last_shot && w.flash_remaining > 0.0;
+            if w.shots != flash.last_shot {
+                flash.last_shot = w.shots;
+                pose.rotation = Quat::from_rotation_z((w.shots % 19) as f32 * 2.4);
+            }
+            (fresh || w.flash_remaining > 0.035)
+                && flash.dual_side.is_none_or(|side| side == w.shots % 2)
+        }) {
             Visibility::Inherited
         } else {
             Visibility::Hidden
@@ -112,7 +200,7 @@ pub fn animate_flashes(
 
 /// Framing is independent of world FOV and hit-query origins.
 fn profile(id: WeaponId) -> Transform {
-    if id.is_knife() && id.has_viewmodel() {
+    if id.is_knife() {
         // Native reference centimetres, viewed from (0, 10, 32) in Blender.
         let tilt = Quat::from_rotation_x((13.0_f32 / 40.0).atan());
         let mut translation = tilt * Vec3::new(0.0, -0.32, -0.10) + Vec3::Y * 0.075;
@@ -125,12 +213,7 @@ fn profile(id: WeaponId) -> Transform {
             rotation: tilt * Quat::from_rotation_y(std::f32::consts::PI),
             scale: Vec3::splat(0.01),
         }
-    } else if id.is_knife() {
-        Transform::from_xyz(0.16, -0.18, -0.32).with_rotation(
-            Quat::from_rotation_x(-std::f32::consts::FRAC_PI_2)
-                * Quat::from_rotation_y(std::f32::consts::PI),
-        )
-    } else if id.has_viewmodel() {
+    } else {
         // The AKM reference rig is authored in source units around its camera.
         Transform::from_xyz(-0.005, -0.05, 0.0)
             .with_rotation(
@@ -138,12 +221,6 @@ fn profile(id: WeaponId) -> Transform {
                     * Quat::from_rotation_y(std::f32::consts::PI),
             )
             .with_scale(Vec3::splat(0.025))
-    } else {
-        // Catalog guns are exported in meters with the barrel on +Y.
-        Transform::from_xyz(0.18, -0.16, -0.38).with_rotation(
-            Quat::from_rotation_x(-std::f32::consts::FRAC_PI_2)
-                * Quat::from_rotation_y(std::f32::consts::PI),
-        )
     }
 }
 
@@ -160,7 +237,8 @@ pub fn spawn(
         SkinId::Police => 1,
     };
     let mut roots = Vec::new();
-    for weapon_id in WeaponId::all() {
+    commands.entity(actor).insert(ViewMotion::default());
+    for weapon_id in WeaponId::ALL.into_iter().filter(|id| id.has_viewmodel()) {
         let handle = assets.view(weapon_id, skin_index);
         let framing = profile(weapon_id);
         roots.push(
@@ -168,21 +246,7 @@ pub fn spawn(
                 .spawn((
                     SceneRoot(gltfs.get(handle).unwrap().scenes[0].clone()),
                     framing,
-                    ViewModel {
-                        actor,
-                        weapon_id,
-                        skin_index,
-                        first_person: true,
-                        player: None,
-                        last_action: 0,
-                        last_equip: 0,
-                        was_visible: false,
-                        last_reload: false,
-                        last_shot: 0,
-                        nodes: Vec::new(),
-                        reload_duration: 0.0,
-                        slash_duration: 0.0,
-                    },
+                    ViewModel::new(actor, weapon_id, Some(skin_index)),
                     Visibility::Hidden,
                 ))
                 .id(),
@@ -209,8 +273,11 @@ pub fn spawn(
                 world_camera,
             },
             Camera3d::default(),
+            #[cfg(not(target_arch = "wasm32"))]
+            Msaa::Off,
             Camera {
                 order: 1,
+                is_active: !crate::game::dev_flag("CSRS_OBSERVER"),
                 clear_color: ClearColorConfig::None,
                 hdr: true,
                 ..default()
@@ -235,6 +302,8 @@ pub fn bind_scenes(
     mut commands: Commands,
     assets: Res<GameAssets>,
     gltfs: Res<Assets<Gltf>>,
+    nodes: Res<Assets<bevy::gltf::GltfNode>>,
+    meshes: Res<Assets<bevy::gltf::GltfMesh>>,
     mut graphs: ResMut<Assets<AnimationGraph>>,
     clips_store: Res<Assets<AnimationClip>>,
     descendants: Query<&Children>,
@@ -257,6 +326,10 @@ pub fn bind_scenes(
         return;
     };
     for (character, model, showcase) in &characters {
+        // Noncombatant rigs use the same animation graph without equipment.
+        if model.is_none() && showcase.is_none() {
+            continue;
+        }
         let socket = if showcase.is_some() {
             "MenuWeaponSocket"
         } else {
@@ -285,40 +358,53 @@ pub fn bind_scenes(
                 {
                     break;
                 }
+                if let (Some(model), Some(gun)) = (model, gltfs.get(&assets.gun)) {
+                    let socket = catalog::grip(WeaponId::AK47, gun, &nodes);
+                    support::bind(
+                        &mut commands,
+                        character,
+                        model.logical_entity,
+                        entity,
+                        Some(socket.rotation),
+                        &descendants,
+                        &names,
+                    );
+                }
                 for weapon_id in wanted {
                     let handle = assets.world(weapon_id);
                     let Some(asset) = gltfs.get(handle) else {
                         continue;
                     };
+                    if weapon_id == WeaponId::DualBerettas {
+                        if let Some(model) = model {
+                            dual::attach(
+                                &mut commands,
+                                character,
+                                model.logical_entity,
+                                None,
+                                asset,
+                                &meshes,
+                                &descendants,
+                                &names,
+                            );
+                        }
+                        continue;
+                    }
                     commands.entity(entity).with_child((
                         SceneRoot(asset.scenes[0].clone()),
-                        // Only the legacy world exports use centimetre sockets.
-                        // A dedicated first-person rig does not change world units.
-                        Transform::from_scale(Vec3::splat(
-                            if matches!(
-                                weapon_id,
-                                WeaponId::AK47 | WeaponId::DefaultKnife | WeaponId::ReferenceKnife
-                            ) {
-                                100.0
-                            } else {
-                                1.0
-                            },
-                        )),
-                        ViewModel {
-                            actor: model.map(|m| m.logical_entity).unwrap_or(character),
+                        catalog::world_pose(
                             weapon_id,
-                            skin_index: 0,
-                            first_person: false,
-                            player: None,
-                            last_action: 0,
-                            last_equip: 0,
-                            was_visible: false,
-                            last_reload: false,
-                            last_shot: 0,
-                            nodes: Vec::new(),
-                            reload_duration: 0.0,
-                            slash_duration: 0.0,
-                        },
+                            asset,
+                            &assets,
+                            &gltfs,
+                            &nodes,
+                            showcase.is_some(),
+                        ),
+                        ViewModel::new(
+                            model.map(|m| m.logical_entity).unwrap_or(character),
+                            weapon_id,
+                            None,
+                        ),
                         if showcase.is_some() {
                             Visibility::Inherited
                         } else {
@@ -332,18 +418,28 @@ pub fn bind_scenes(
         }
     }
     for (root, mut model) in &mut models {
+        // SceneRoot children arrive asynchronously. Never mark an empty
+        // hierarchy bound or its future meshes stay on the world layer.
+        if descendants.get(root).is_err() {
+            continue;
+        }
         for entity in descendants.iter_descendants(root) {
+            // The catalog camera accessory blocks the eye camera and clips
+            // through the character's head during third-person reloads.
+            if model.weapon_id == WeaponId::G3sg1
+                && names.get(entity).is_ok_and(|n| n.as_str() == "Object_4")
+            {
+                commands.entity(entity).insert(Visibility::Hidden);
+            }
             commands
                 .entity(entity)
                 .insert(RenderLayers::layer(if model.first_person { 1 } else { 0 }));
         }
-        // World knife motion belongs to the character's upper-body animation.
-        if model.weapon_id.is_knife() && !model.first_person {
-            if descendants.iter_descendants(root).next().is_some() {
-                commands
-                    .entity(root)
-                    .insert((LayersBound, RenderLayers::layer(0)));
-            }
+        if !model.weapon_id.has_viewmodel() || (model.weapon_id.is_knife() && !model.first_person) {
+            commands.entity(root).insert((
+                RenderLayers::layer(if model.first_person { 1 } else { 0 }),
+                LayersBound,
+            ));
             continue;
         }
         let handle = if model.first_person {
@@ -354,19 +450,12 @@ pub fn bind_scenes(
         let Some(gltf) = gltfs.get(handle) else {
             continue;
         };
-        if !model.weapon_id.has_viewmodel() {
-            commands.entity(root).insert((
-                RenderLayers::layer(if model.first_person { 1 } else { 0 }),
-                LayersBound,
-            ));
-            continue;
-        }
-        let names = if model.weapon_id == WeaponId::AK47 {
+        let clip_names = if model.weapon_id == WeaponId::AK47 {
             ["idle_rifle", "fire_rifle", "reload_rifle"]
         } else {
             ["idle_knife", "slash_knife", "draw_knife"]
         };
-        let Some(clips) = names
+        let Some(clips) = clip_names
             .iter()
             .map(|name| gltf.named_animations.get(*name).cloned())
             .collect::<Option<Vec<_>>>()
@@ -379,6 +468,47 @@ pub fn bind_scenes(
         else {
             continue;
         };
+        if model.first_person {
+            if model.weapon_id == WeaponId::AK47 {
+                if let Some(pair) = assets
+                    .worlds
+                    .get(&WeaponId::DualBerettas)
+                    .and_then(|handle| gltfs.get(handle))
+                {
+                    dual::attach(
+                        &mut commands,
+                        root,
+                        model.actor,
+                        Some(model.skin_index),
+                        pair,
+                        &meshes,
+                        &descendants,
+                        &names,
+                    );
+                }
+            }
+            catalog::attach(
+                &mut commands,
+                root,
+                &model,
+                &assets,
+                &gltfs,
+                &nodes,
+                &descendants,
+                &names,
+            );
+        } else if model.weapon_id == WeaponId::AK47 {
+            let find = |name: &str| {
+                descendants
+                    .iter_descendants(root)
+                    .find(|e| names.get(*e).is_ok_and(|n| n.as_str() == name))
+            };
+            if let (Some(socket), Some(prop)) = (find("WeaponGrip"), find("Magazine")) {
+                commands
+                    .entity(model.actor)
+                    .insert(support::ReloadProp { socket, prop });
+            }
+        }
         model.slash_duration = clips_store
             .get(&clips[1])
             .map(AnimationClip::duration)
@@ -423,6 +553,14 @@ pub fn bind_scenes(
     }
 }
 pub fn animate_viewmodel(
+    time: Res<Time>,
+    mut motion: Query<(
+        &mut ViewMotion,
+        &FpsController,
+        &FpsControllerInput,
+        &Velocity,
+    )>,
+    mut parts: Query<(&RigPart, &mut Visibility), Without<ViewModel>>,
     mut models: Query<(
         &mut ViewModel,
         &mut Visibility,
@@ -432,6 +570,13 @@ pub fn animate_viewmodel(
     weapons: Query<(&WeaponState, &Combatant)>,
     mut players: Query<(&mut AnimationPlayer, &mut AnimationTransitions)>,
 ) {
+    for (part, mut visibility) in &mut parts {
+        *visibility = if part.visible(&weapons) {
+            Visibility::Inherited
+        } else {
+            Visibility::Hidden
+        };
+    }
     for (mut model, mut visibility, mut transform, bound) in &mut models {
         if bound.is_none() {
             *visibility = Visibility::Hidden;
@@ -440,11 +585,26 @@ pub fn animate_viewmodel(
         let Ok((weapon, actor)) = weapons.get(model.actor) else {
             continue;
         };
-        let visible = actor.alive() && weapon.active == model.weapon_id;
-        if model.first_person && !model.weapon_id.is_knife() {
-            *transform = profile(model.weapon_id);
-            transform.translation.y -=
-                0.22 * (weapon.equip_remaining / KNIFE.equip_seconds).clamp(0.0, 1.0);
+        let rig = model.first_person && model.weapon_id.has_viewmodel();
+        let visible = actor.alive()
+            && model.weapon_id
+                == if rig {
+                    catalog::rig(weapon.active)
+                } else {
+                    weapon.active
+                };
+        if visible && rig {
+            if let Ok((mut movement, controller, input, velocity)) = motion.get_mut(model.actor) {
+                *transform = movement.pose(
+                    model.weapon_id,
+                    actor,
+                    weapon,
+                    controller,
+                    input,
+                    velocity.linvel,
+                    time.delta_secs(),
+                );
+            }
         }
         *visibility = if visible {
             Visibility::Inherited
@@ -458,14 +618,24 @@ pub fn animate_viewmodel(
             continue;
         };
         if !visible {
-            player.stop_all();
-            model.was_visible = false;
-            model.last_reload = false;
-            model.last_shot = weapon.shots;
+            if model.equipped.take().is_some() || !player.all_finished() {
+                player.stop_all();
+            }
             continue;
         }
+        // Loadout replacements can reuse an equip count and the same armature.
+        // Discard outgoing clips and their pending fades together.
+        let identity = (weapon.active, weapon.equips, actor.respawn_seq);
+        let changed = model.equipped != Some(identity);
+        if changed {
+            model.equipped = Some(identity);
+            model.last_reload = false;
+            model.last_shot = weapon.shots;
+            player.stop_all();
+            *transitions = AnimationTransitions::new();
+        }
         if model.weapon_id.is_knife() {
-            if !model.was_visible || model.last_equip != weapon.equips {
+            if changed {
                 transitions
                     .play(&mut player, model.nodes[2], std::time::Duration::ZERO)
                     .set_speed(model.reload_duration / KNIFE.equip_seconds)
@@ -486,15 +656,17 @@ pub fn animate_viewmodel(
                     .repeat();
             }
             model.last_action = weapon.slashes;
-            model.last_equip = weapon.equips;
-            model.was_visible = true;
             continue;
         }
-        if !model.was_visible {
+        if changed {
             transitions
                 .play(&mut player, model.nodes[0], std::time::Duration::ZERO)
                 .repeat();
-            model.was_visible = true;
+        }
+        // The paired pose animates each wrist separately after the idle clip.
+        if weapon.active == WeaponId::DualBerettas {
+            model.last_shot = weapon.shots;
+            continue;
         }
         let reloading = weapon.reload_remaining > 0.0;
         if reloading && !model.last_reload {
@@ -503,8 +675,10 @@ pub fn animate_viewmodel(
                 model.nodes[2],
                 std::time::Duration::from_secs_f32(0.08),
             );
-            active.replay();
-            active.set_speed(model.reload_duration / weapon.active.stats().reload_seconds);
+            let duration = weapon.active.stats().reload_seconds;
+            let elapsed = (duration - weapon.reload_remaining - time.delta_secs()).max(0.0);
+            let rate = model.reload_duration / duration;
+            active.set_speed(rate).set_seek_time(elapsed * rate);
         } else if !reloading && model.last_shot < weapon.shots {
             transitions
                 .play(&mut player, model.nodes[1], std::time::Duration::ZERO)
@@ -553,16 +727,10 @@ pub fn frame_camera(
             // world sunlight belongs to layer 0 and cannot light these meshes.
             light.intensity = if weapon.active.is_knife() {
                 1000.0
-            } else if weapon.active.has_viewmodel() {
+            } else {
                 70_000.0
-            } else {
-                8_000.0
             };
-            light.radius = if weapon.active.has_viewmodel() && !weapon.active.is_knife() {
-                0.25
-            } else {
-                0.0
-            };
+            light.radius = if !weapon.active.is_knife() { 0.25 } else { 0.0 };
         }
     }
     for (camera, mut projection, mut lighting, mut exposure, mut tonemapping) in &mut cameras {
@@ -601,14 +769,12 @@ pub fn reflect_karambit_steel(
     mut sky: Local<Option<EnvironmentMapLight>>,
 ) {
     for (entity, camera, reflection) in &mut cameras {
-        let karambit = weapons
-            .get(camera.actor)
-            .is_ok_and(|weapon| weapon.active == WeaponId::Karambit);
-        let intensity = if karambit {
-            ambient.brightness * KARAMBIT_SKY_GAIN
-        } else {
-            0.0
-        };
+        let intensity = ambient.brightness
+            * match weapons.get(camera.actor) {
+                Ok(weapon) if weapon.active == WeaponId::Karambit => KARAMBIT_SKY_GAIN,
+                Ok(weapon) if !weapon.active.has_viewmodel() => 0.55,
+                _ => 0.0,
+            };
         match reflection {
             Some(mut reflection) => reflection.intensity = intensity,
             None => {

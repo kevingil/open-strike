@@ -1,7 +1,11 @@
 //! Wire types. Plain UDP datagrams, bincode encoded. Inputs and snapshots are
 //! idempotent so nothing needs reliable delivery; events ride along in snapshots
 //! with sequence numbers and the client deduplicates them.
-use crate::game::{config::WeaponId, matchplay::Team};
+use crate::game::{
+    config::{PlayerLoadout, WeaponId},
+    matchplay::Team,
+    player::skins::PlayerSide,
+};
 use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
 
@@ -11,6 +15,48 @@ pub const MAX_DATAGRAM: usize = 60_000;
 pub const TICK_HZ: f64 = 64.0;
 pub const CLIENT_TIMEOUT_SECS: f32 = 15.0;
 pub const EVENT_HISTORY: usize = 64;
+
+// A bincode tuple puts the original v2 message first. Its decoder permits
+// trailing bytes, so older peers can read Join and Welcome without the kit.
+#[derive(Clone, Copy, Serialize, Deserialize)]
+pub(super) struct KitCodes {
+    gun: u8,
+    melee: u8,
+}
+
+impl KitCodes {
+    pub fn new(gun: WeaponId, melee: WeaponId) -> Self {
+        Self {
+            gun: gun.code(),
+            melee: melee.code(),
+        }
+    }
+
+    pub fn offer(loadout: &PlayerLoadout) -> [Self; 2] {
+        [PlayerSide::Attacker, PlayerSide::Defender]
+            .map(|side| Self::new(loadout.spawn_gun(side), loadout.melee_weapon))
+    }
+
+    pub fn resolve(self, team: Team) -> (WeaponId, WeaponId) {
+        let (side, default_gun) = match team {
+            Team::Attacker => (PlayerSide::Attacker, WeaponId::AK47),
+            Team::Defender => (PlayerSide::Defender, WeaponId::M4a4),
+        };
+        // WeaponId::from_code maps unknown codes to a real catalog entry.
+        // Require a round-trip before checking the slot and side.
+        let item = |code| {
+            let id = WeaponId::from_code(code);
+            (id.code() == code && id.available_on(side)).then_some(id)
+        };
+        let gun = item(self.gun)
+            .filter(|id| !id.is_knife())
+            .unwrap_or(default_gun);
+        let melee = item(self.melee)
+            .filter(|id| id.is_knife())
+            .unwrap_or(WeaponId::DefaultKnife);
+        (gun, melee)
+    }
+}
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub enum ClientMessage {

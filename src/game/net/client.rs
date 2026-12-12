@@ -4,15 +4,13 @@
 use super::{proto::*, role_is, NetRole};
 use crate::game::{
     assets::GameAssets,
-    config::{GameConfig, PlayerLoadout, PlayerSettings},
+    config::{GameConfig, MatchSettings, PlayerLoadout, PlayerSettings, WeaponId},
     game::SimulationSet,
     level::level::LoadedGameplayMapConfig,
     matchplay::{ActorIntent, Combatant, KillNotice, MatchSession, Team},
-    player::player::{
-        spawn_actor, team_skin, ActorKind, ActorSpawn, LocalPlayer, PlayerEntity, BODY_HEIGHT,
-    },
+    player::player::{spawn_actor, team_skin, ActorKind, ActorSpawn, LocalPlayer, BODY_HEIGHT},
     player::player_model::PlayerModel,
-    weapons::{ShotFired, WeaponSelection, WeaponState},
+    weapons::{ShotFired, WeaponState},
     GameState,
 };
 use bevy::prelude::*;
@@ -30,6 +28,8 @@ pub struct WelcomeInfo {
     pub team: Team,
     pub position: Vec3,
     pub yaw: f32,
+    pub primary: WeaponId,
+    pub melee: WeaponId,
 }
 
 #[derive(Clone, Debug)]
@@ -57,8 +57,8 @@ pub struct ClientNet {
     pub finished: Option<(String, [u32; 2])>,
     pub disconnect_reason: Option<String>,
     pending_reload: bool,
-    pending_select: Option<WeaponSelection>,
     connect_started: Option<f64>,
+    local_settings: Option<MatchSettings>,
 }
 
 impl ClientNet {
@@ -87,8 +87,8 @@ impl ClientNet {
             finished: None,
             disconnect_reason: None,
             pending_reload: false,
-            pending_select: None,
             connect_started: None,
+            local_settings: None,
         })
     }
     pub fn welcomed(&self) -> bool {
@@ -133,7 +133,9 @@ impl Plugin for NetClientPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(
             Update,
-            (pump, watch_finished, watch_timeout).run_if(role_is(NetRole::Client)),
+            (pump, watch_finished, watch_timeout)
+                .chain()
+                .run_if(role_is(NetRole::Client)),
         )
         .add_systems(
             OnEnter(GameState::Playing),
@@ -160,8 +162,11 @@ impl Plugin for NetClientPlugin {
                 .after(crate::game::matchplay::update_match)
                 .run_if(in_state(GameState::Playing).and(role_is(NetRole::Client))),
         )
-        .add_systems(OnEnter(GameState::MainMenu), disconnect)
-        .add_systems(OnEnter(GameState::Loading), leave_finished_match);
+        .add_systems(
+            OnEnter(GameState::Paused),
+            pause_online.run_if(role_is(NetRole::Client)),
+        )
+        .add_systems(OnEnter(GameState::MainMenu), disconnect);
     }
 }
 
@@ -169,6 +174,8 @@ impl Plugin for NetClientPlugin {
 /// pings while the map is still loading so the server keeps the seat.
 fn pump(
     mut net: ResMut<ClientNet>,
+    mut config: ResMut<GameConfig>,
+    loadout: Res<PlayerLoadout>,
     time: Res<Time<bevy::time::Real>>,
     state: Res<State<GameState>>,
 ) {
@@ -183,7 +190,8 @@ fn pump(
                 ticket: net.ticket.clone(),
                 name: net.name.clone(),
             };
-            net.send(&join);
+            let bytes = encode(&(join, KitCodes::offer(&loadout)));
+            let _ = net.socket.send_to(&bytes, net.server);
         } else if net.welcomed() && *state.get() != GameState::Playing {
             net.send(&ClientMessage::Ping);
         }
@@ -207,9 +215,26 @@ fn pump(
                 team,
                 position,
                 yaw,
-                ..
+                mode,
+                map,
+                time_limit_secs,
+                score_limit,
             } => {
-                if !net.welcomed() {
+                if matches!(net.state, ConnState::Connecting) {
+                    if config.mode.code() != mode || config.map.code() != map {
+                        net.state = ConnState::Rejected(
+                            "The server changed its map or mode. Find another match.".into(),
+                        );
+                        continue;
+                    }
+                    // An unextended v2 server always spawns the same default kit.
+                    let (primary, melee) = decode::<(ServerMessage, KitCodes)>(&bytes)
+                        .map(|(_, kit)| kit.resolve(team))
+                        .unwrap_or((WeaponId::AK47, WeaponId::DefaultKnife));
+                    net.local_settings = Some(config.match_settings.clone());
+                    config.match_settings.time_limit =
+                        Some(std::time::Duration::from_secs(time_limit_secs.into()));
+                    config.match_settings.score_limit = Some(score_limit);
                     info!("welcomed as net {net_id}, slot {slot}, team {team:?}");
                     net.state = ConnState::Welcomed(WelcomeInfo {
                         net_id,
@@ -217,6 +242,8 @@ fn pump(
                         team,
                         position,
                         yaw,
+                        primary,
+                        melee,
                     });
                     net.last_snapshot_at = now;
                 }
@@ -251,7 +278,6 @@ fn spawn_local(
     assets: Res<GameAssets>,
     gltfs: Res<Assets<Gltf>>,
     settings: Res<PlayerSettings>,
-    loadout: Res<PlayerLoadout>,
     map: Res<LoadedGameplayMapConfig>,
     existing: Query<(), With<LocalPlayer>>,
 ) {
@@ -271,13 +297,9 @@ fn spawn_local(
             team: welcome.team,
             kind: ActorKind::LocalHuman,
             name: Some(net.name.clone()),
-            placement: Some((welcome.position, welcome.yaw)),
-            melee_weapon: loadout.melee_weapon,
-            primary_weapon: loadout.spawn_gun(if welcome.team == crate::game::matchplay::Team::Defender {
-                crate::game::player::skins::PlayerSide::Defender
-            } else {
-                crate::game::player::skins::PlayerSide::Attacker
-            }),
+            placement: (welcome.position, welcome.yaw),
+            melee_weapon: welcome.melee,
+            primary_weapon: welcome.primary,
             skin: team_skin(welcome.team),
             map,
             cosmetic: true,
@@ -383,6 +405,12 @@ fn apply_snapshot(
         let entity = match net.puppets.get(&state.net_id).copied() {
             Some(entity) if puppets.contains(entity) => entity,
             _ => {
+                let active = weapon_from_code(state.weapon);
+                let (primary, melee) = if active.is_knife() {
+                    (WeaponId::AK47, active)
+                } else {
+                    (active, WeaponId::DefaultKnife)
+                };
                 let body = spawn_actor(
                     &mut commands,
                     &assets,
@@ -393,12 +421,12 @@ fn apply_snapshot(
                         team: state.team,
                         kind: ActorKind::Puppet,
                         name: Some(state.name.clone()),
-                        placement: Some((
+                        placement: (
                             state.position - Vec3::Y * (BODY_HEIGHT * 0.5 + 0.03),
                             state.yaw,
-                        )),
-                        melee_weapon: crate::game::config::WeaponId::DefaultKnife,
-                        primary_weapon: crate::game::config::WeaponId::AK47,
+                        ),
+                        melee_weapon: melee,
+                        primary_weapon: primary,
                         skin: team_skin(state.team),
                         map,
                         cosmetic: true,
@@ -416,6 +444,9 @@ fn apply_snapshot(
                 commands.queue(move |world: &mut World| {
                     if let Some(mut actor) = world.get_mut::<Combatant>(body) {
                         actor.net_id = net_id;
+                    }
+                    if let Some(mut weapon) = world.get_mut::<WeaponState>(body) {
+                        weapon.active = active;
                     }
                 });
                 net.puppets.insert(state.net_id, body);
@@ -449,6 +480,11 @@ fn apply_snapshot(
             commands.entity(entity).insert(ColliderDisabled);
         }
         weapon.active = weapon_from_code(state.weapon);
+        if weapon.active.is_knife() {
+            weapon.melee_weapon = weapon.active;
+        } else {
+            weapon.gun = weapon.active;
+        }
         weapon.magazine = state.magazine;
         weapon.reserve = state.reserve;
         weapon.cooldown = state.cooldown;
@@ -543,14 +579,10 @@ fn apply_snapshot(
     net.next_event = Some(cursor);
 }
 
-/// Intents are consumed by the weapon simulation before the input is sent, so keep
-/// the edge-triggered ones until they have gone out.
+/// Reload is an edge consumed by the simulation before the packet goes out.
 fn capture_intent(mut net: ResMut<ClientNet>, local: Query<&ActorIntent, With<LocalPlayer>>) {
     let Ok(intent) = local.single() else { return };
     net.pending_reload |= intent.reload;
-    if let Some(selection) = intent.selection {
-        net.pending_select = Some(selection);
-    }
 }
 
 fn drive_puppets(
@@ -600,11 +632,12 @@ fn send_input(
             &FpsControllerInput,
             &FpsController,
             &ActorIntent,
+            &WeaponState,
         ),
         With<LocalPlayer>,
     >,
 ) {
-    let Ok((actor, transform, velocity, input, controller, intent)) = local.single() else {
+    let Ok((actor, transform, velocity, input, controller, intent, weapon)) = local.single() else {
         return;
     };
     net.input_seq = net.input_seq.wrapping_add(1);
@@ -622,14 +655,11 @@ fn send_input(
         jump: input.jump,
         fire: intent.fire,
         reload: net.pending_reload,
-        select: match net.pending_select {
-            Some(WeaponSelection::Select(id)) => Some(weapon_code(id)),
-            _ => None,
-        },
-        select_previous: matches!(net.pending_select, Some(WeaponSelection::Previous)),
+        // An absolute slot survives packet loss and cannot toggle twice.
+        select: Some(weapon_code(weapon.active)),
+        select_previous: false,
     });
     net.pending_reload = false;
-    net.pending_select = None;
     net.send(&message);
 }
 
@@ -639,7 +669,7 @@ fn watch_finished(
     mut session: ResMut<MatchSession>,
     mut next: ResMut<NextState<GameState>>,
 ) {
-    if *state.get() != GameState::Playing {
+    if !matches!(state.get(), GameState::Playing | GameState::Paused) {
         return;
     }
     if let Some((result, score)) = &net.finished {
@@ -657,8 +687,11 @@ fn watch_timeout(
     mut next: ResMut<NextState<GameState>>,
 ) {
     let now = time.elapsed_secs_f64();
+    if net.finished.is_some() {
+        return;
+    }
     let timed_out = match state.get() {
-        GameState::Playing => {
+        GameState::Playing | GameState::Paused => {
             net.welcomed() && now - net.last_snapshot_at > CLIENT_TIMEOUT_SECS as f64
         }
         GameState::Loading => {
@@ -678,27 +711,23 @@ fn watch_timeout(
     }
 }
 
-fn disconnect(mut commands: Commands, net: Option<Res<ClientNet>>, mut role: ResMut<NetRole>) {
-    if let Some(net) = net {
-        net.send(&ClientMessage::Leave);
-        commands.remove_resource::<ClientNet>();
-    }
-    *role = NetRole::Local;
+fn pause_online(mut net: ResMut<ClientNet>) {
+    net.pending_reload = false;
+    net.send(&ClientMessage::Ping);
 }
 
-/// "Play again" after an online match starts a local match of the same mode.
-fn leave_finished_match(
+fn disconnect(
     mut commands: Commands,
     net: Option<Res<ClientNet>>,
     mut role: ResMut<NetRole>,
-    _config: Res<GameConfig>,
+    mut config: ResMut<GameConfig>,
 ) {
     if let Some(net) = net {
-        if net.finished.is_some() || net.disconnect_reason.is_some() {
-            net.send(&ClientMessage::Leave);
-            commands.remove_resource::<ClientNet>();
-            *role = NetRole::Local;
+        net.send(&ClientMessage::Leave);
+        if let Some(local) = &net.local_settings {
+            config.match_settings = local.clone();
         }
+        commands.remove_resource::<ClientNet>();
     }
-    let _ = PlayerEntity;
+    *role = NetRole::Local;
 }

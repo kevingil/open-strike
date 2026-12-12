@@ -1,9 +1,13 @@
 use super::{player_model::PlayerModel, skins::SkinId};
-use crate::game::{assets::GameAssets, matchplay::Combatant, weapons::WeaponState};
+use crate::game::{
+    assets::GameAssets,
+    matchplay::Combatant,
+    weapons::{WeaponState, KNIFE},
+    GameState,
+};
 use bevy::prelude::*;
 use bevy_fps_controller::controller::{FpsController, FpsControllerInput};
 use bevy_rapier3d::prelude::Velocity;
-use std::time::Duration;
 
 pub const CLIP_NAMES: &[&str] = &[
     "idle_rifle",
@@ -35,6 +39,23 @@ pub struct SharedAnimations {
     upper: Vec<AnimationNodeIndex>,
 }
 impl SharedAnimations {
+    #[cfg(any(debug_assertions, feature = "dev-tools"))]
+    pub(crate) fn preview(
+        &self,
+        skin: SkinId,
+        index: usize,
+    ) -> Option<(Handle<AnimationGraph>, AnimationNodeIndex)> {
+        let profile = usize::from(skin == SkinId::Police);
+        if index == 0 {
+            self.showcase.get(profile).cloned()
+        } else {
+            Some((
+                self.profiles.get(profile)?.clone(),
+                *self.nodes.get(index - 1)?,
+            ))
+        }
+    }
+
     pub fn get_by_index(&self, index: usize) -> AnimationNodeIndex {
         self.nodes
             .get(index)
@@ -42,27 +63,64 @@ impl SharedAnimations {
             .unwrap_or(AnimationNodeIndex::new(0))
     }
 }
-#[derive(Component)]
+// Discriminants address the lower and upper mask tables in prepare_graphs.
+#[derive(Clone, Copy, Default, PartialEq)]
+enum Gait {
+    #[default]
+    Idle = 0,
+    Forward = 1,
+    Backward = 2,
+    Run = 3,
+    Left = 4,
+    Right = 5,
+    Jump = 8,
+    Crouch = 9,
+    CrouchWalk = 10,
+}
+
+#[derive(Clone, Copy, Default, PartialEq)]
+enum Action {
+    Fire,
+    Reload,
+    #[default]
+    Hold,
+    Knife,
+    Slash,
+    Draw,
+}
+
+#[derive(Component, Default)]
 pub struct PlayerAnimationController {
     pub animation_player_entity: Option<Entity>,
-    pub state: usize,
-    previous: usize,
-    pub action: u64,
-    previous_action: u64,
-    locomotion: usize,
-    previous_locomotion: usize,
+    gait: Gait,
+    stride_rate: f32,
+    action: Action,
+    action_rate: f32,
+    last_shot: u64,
+    last_slash: u64,
+    fire_remaining: f32,
+    restart_action: bool,
+    dead: bool,
+    unarmed: bool,
 }
-impl Default for PlayerAnimationController {
-    fn default() -> Self {
-        Self {
-            animation_player_entity: None,
-            state: 0,
-            previous: usize::MAX,
-            action: 0,
-            previous_action: 0,
-            locomotion: 0,
-            previous_locomotion: usize::MAX,
-        }
+
+impl PlayerAnimationController {
+    pub(crate) fn follow_escort(&mut self, speed: f32, waiting: bool) {
+        self.unarmed = true;
+        self.gait = if waiting {
+            Gait::Crouch
+        } else if speed < 0.25 {
+            Gait::Idle
+        } else if speed < 3.8 {
+            Gait::Forward
+        } else {
+            Gait::Run
+        };
+        self.stride_rate = match self.gait {
+            Gait::Forward => (speed / 2.6).clamp(0.6, 1.4),
+            Gait::Run => (speed / 5.2).clamp(0.75, 1.4),
+            _ => 1.0,
+        };
     }
 }
 
@@ -188,14 +246,13 @@ pub fn setup_animation_player(
                 current = parent.parent();
                 if current == root {
                     let profile = if rig.0 == SkinId::Soldier { 0 } else { 1 };
-                    commands.entity(entity).insert((
-                        AnimationGraphHandle(if showcase.is_some() {
+                    commands
+                        .entity(entity)
+                        .insert(AnimationGraphHandle(if showcase.is_some() {
                             shared.showcase[profile].0.clone()
                         } else {
                             shared.profiles[profile].clone()
-                        }),
-                        AnimationTransitions::new(),
-                    ));
+                        }));
                     if showcase.is_some() {
                         player.stop_all();
                         player.play(shared.showcase[profile].1).repeat();
@@ -212,7 +269,9 @@ pub fn setup_animation_player(
 }
 
 pub fn detect_animation_state(
-    mut models: Query<(&mut PlayerAnimationController, Option<&PlayerModel>)>,
+    time: Res<Time>,
+    state: Res<State<GameState>>,
+    mut models: Query<(&mut PlayerAnimationController, &PlayerModel)>,
     actors: Query<(
         &Combatant,
         &Velocity,
@@ -221,152 +280,192 @@ pub fn detect_animation_state(
         &WeaponState,
     )>,
 ) {
+    if *state.get() != GameState::Playing {
+        return;
+    }
     for (mut animation, model) in &mut models {
-        let Some(model) = model else {
-            continue;
-        };
         let Ok((actor, velocity, controller, input, weapon)) = actors.get(model.logical_entity)
         else {
             continue;
         };
-        let speed = velocity.linvel.xz().length();
-        animation.action = if weapon.active.is_knife() {
-            weapon.slashes
-        } else {
-            weapon.shots
-        };
-        animation.locomotion = if controller.ground_tick == 0 && velocity.linvel.y.abs() > 0.7 {
-            8
-        } else if input.crouch {
-            if speed > 0.3 {
-                10
-            } else {
-                9
-            }
+        animation.dead = !actor.alive();
+        // Mirrored players send velocity even when their input has no direction.
+        let local = Quat::from_rotation_y(-controller.yaw) * velocity.linvel;
+        let speed = local.xz().length();
+        let (gait, nominal_speed) = if controller.ground_tick == 0
+            && (local.y.abs() > 0.7 || (animation.gait == Gait::Jump && local.y != 0.0))
+        {
+            (Gait::Jump, None)
         } else if speed < 0.3 {
-            0
-        } else if input.movement.x < -0.2 {
-            4
-        } else if input.movement.x > 0.2 {
-            5
-        } else if input.movement.z < -0.2 {
-            2
-        } else if input.sprint {
-            3
+            (
+                if input.crouch {
+                    Gait::Crouch
+                } else {
+                    Gait::Idle
+                },
+                None,
+            )
+        } else if input.crouch {
+            (Gait::CrouchWalk, Some(controller.crouched_speed))
+        } else if local.x.abs() > local.z.abs() {
+            (
+                if local.x < 0.0 {
+                    Gait::Left
+                } else {
+                    Gait::Right
+                },
+                Some(controller.walk_speed),
+            )
+        } else if local.z > 0.0 {
+            (Gait::Backward, Some(controller.walk_speed))
+        } else if speed > controller.walk_speed + 0.2 {
+            (Gait::Run, Some(controller.run_speed))
         } else {
-            1
+            (Gait::Forward, Some(controller.walk_speed))
         };
-        animation.state = if !actor.alive() {
-            11
-        } else if weapon.active.is_knife() {
+        animation.gait = gait;
+        animation.stride_rate =
+            nominal_speed.map_or(1.0, |reference| (speed / reference).clamp(0.55, 1.45));
+
+        // The flash is shorter than a fire clip and can fall between snapshots.
+        let fired = weapon.shots > animation.last_shot;
+        animation.fire_remaining = if weapon.active.is_knife()
+            || animation.dead
+            || weapon.shots < animation.last_shot
+            || weapon.equip_remaining > 0.0
+        {
+            0.0
+        } else if fired {
+            8.0 / 30.0
+        } else {
+            (animation.fire_remaining - time.delta_secs()).max(0.0)
+        };
+        let (action, rate) = if weapon.active.is_knife() {
             if weapon.equip_remaining > 0.0 {
-                14
+                (Action::Draw, (11.0 / 30.0) / KNIFE.equip_seconds)
             } else if weapon.knife_remaining > 0.0 {
-                13
+                (
+                    Action::Slash,
+                    (17.0 / 30.0) / (KNIFE.windup + KNIFE.recovery),
+                )
             } else {
-                12
+                (Action::Knife, 1.0)
             }
         } else if weapon.reload_remaining > 0.0 {
-            7
-        } else if weapon.flash_remaining > 0.0 {
-            6
+            (Action::Reload, 3.3 / weapon.active.stats().reload_seconds)
+        } else if animation.fire_remaining > 0.0 {
+            (Action::Fire, 1.0)
         } else {
-            animation.locomotion
+            (Action::Hold, 1.0)
         };
+        animation.restart_action = action != animation.action
+            || (action == Action::Fire && fired)
+            || (action == Action::Slash && weapon.slashes != animation.last_slash);
+        animation.last_shot = weapon.shots;
+        animation.last_slash = weapon.slashes;
+        animation.action = action;
+        animation.action_rate = rate;
     }
 }
-pub fn update_player_animations(
-    shared: Res<SharedAnimations>,
-    mut controllers: Query<&mut PlayerAnimationController, Without<ShowcaseAnimation>>,
-    mut players: Query<(&mut AnimationPlayer, &mut AnimationTransitions)>,
+
+// Bevy's AnimationTransitions has one main clip. The two masked layers must
+// fade independently so changing direction never restarts an arm action.
+fn blend_layer(
+    player: &mut AnimationPlayer,
+    layer: &[AnimationNodeIndex],
+    next: usize,
+    blend: f32,
+    rate: f32,
+    looping: bool,
+    restart: bool,
 ) {
-    if shared.count == 0 {
+    let mut outgoing = 0.0;
+    for &node in layer {
+        if node == layer[next] {
+            continue;
+        }
+        if let Some(active) = player.animation_mut(node) {
+            let weight = active.weight() * (1.0 - blend);
+            if weight < 0.005 {
+                player.stop(node);
+            } else {
+                active.set_weight(weight);
+                outgoing += weight;
+            }
+        }
+    }
+    let active = player.play(layer[next]);
+    if restart {
+        active.replay();
+    }
+    if looping {
+        active.repeat();
+    }
+    active
+        .set_speed(rate)
+        .set_weight((1.0 - outgoing).clamp(0.0, 1.0));
+}
+
+pub fn update_player_animations(
+    time: Res<Time>,
+    state: Res<State<GameState>>,
+    shared: Res<SharedAnimations>,
+    controllers: Query<&PlayerAnimationController, Without<ShowcaseAnimation>>,
+    mut players: Query<&mut AnimationPlayer>,
+) {
+    if shared.count == 0 || *state.get() != GameState::Playing {
         return;
     }
-    for mut controller in &mut controllers {
+    for controller in &controllers {
         let Some(entity) = controller.animation_player_entity else {
             continue;
         };
-        if controller.state == controller.previous
-            && controller.locomotion == controller.previous_locomotion
-            && (![6, 13].contains(&controller.state)
-                || controller.action == controller.previous_action)
-        {
-            continue;
-        }
-        let Ok((mut player, mut transitions)) = players.get_mut(entity) else {
+        let Ok(mut player) = players.get_mut(entity) else {
             continue;
         };
-        let masked = ![8, 11].contains(&controller.state);
-        let was_masked =
-            controller.previous != usize::MAX && ![8, 11].contains(&controller.previous);
-        if masked {
-            if !was_masked {
-                player.stop_all();
-                *transitions = AnimationTransitions::new();
-            }
-            if !was_masked || controller.locomotion != controller.previous_locomotion {
-                if was_masked {
-                    player.stop(shared.lower[controller.previous_locomotion]);
-                }
-                let active = player.play(shared.lower[controller.locomotion]);
-                if controller.locomotion != 8 {
-                    active.repeat();
-                }
-            }
-            let upper_index = |state| {
-                if state >= 12 {
-                    state - 9
-                } else if state == 6 {
-                    0
-                } else if state == 7 {
-                    1
-                } else {
-                    2
-                }
-            };
-            let current = upper_index(controller.state);
-            if !was_masked || current != upper_index(controller.previous) {
-                if was_masked {
-                    player.stop(shared.upper[upper_index(controller.previous)]);
-                }
-                let active = player.play(shared.upper[current]);
-                active.replay();
-                if current == 2 || current == 3 {
-                    active.repeat();
-                }
-            }
-            if controller.state == 6 && controller.action != controller.previous_action {
-                player.play(shared.upper[0]).replay();
-            }
-            if controller.state == 13 && controller.action != controller.previous_action {
-                player
-                    .play(shared.upper[4])
-                    .set_speed((17.0 / 30.0) / 0.55)
-                    .replay();
-            }
-            if controller.state == 14 {
-                player.play(shared.upper[5]).set_speed((11.0 / 30.0) / 0.35);
-            }
-            if controller.state == 7 {
-                player
-                    .play(shared.upper[1])
-                    .set_speed(3.3 / crate::game::weapons::AK47.reload_seconds);
-            }
-        } else {
-            if was_masked {
-                player.stop_all();
-            }
-            transitions
-                .play(
-                    &mut player,
-                    shared.nodes[controller.state],
-                    Duration::from_secs_f32(0.12),
-                )
-                .replay();
+        if controller.unarmed {
+            blend_layer(
+                &mut player,
+                &shared.nodes,
+                controller.gait as usize,
+                1.0 - (-14.0 * time.delta_secs()).exp(),
+                controller.stride_rate,
+                true,
+                false,
+            );
+            continue;
         }
-        controller.previous_locomotion = controller.locomotion;
-        controller.previous = controller.state;
-        controller.previous_action = controller.action;
+        let death = shared.nodes[11];
+        if controller.dead {
+            if !player.is_playing_animation(death) {
+                player.stop_all().start(death);
+            }
+            continue;
+        }
+        player.stop(death);
+        let dt = time.delta_secs();
+        blend_layer(
+            &mut player,
+            &shared.lower,
+            controller.gait as usize,
+            1.0 - (-20.0 * dt).exp(),
+            controller.stride_rate,
+            controller.gait != Gait::Jump,
+            false,
+        );
+        let response = if controller.action == Action::Fire {
+            65.0
+        } else {
+            28.0
+        };
+        blend_layer(
+            &mut player,
+            &shared.upper,
+            controller.action as usize,
+            1.0 - (-response * dt).exp(),
+            controller.action_rate,
+            matches!(controller.action, Action::Hold | Action::Knife),
+            controller.restart_action,
+        );
     }
 }

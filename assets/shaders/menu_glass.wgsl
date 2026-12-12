@@ -15,7 +15,22 @@ fn fragment(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
     let under_header = pixel.y < settings.geometry.z;
     let under_drawer = pixel.x >= size.x - settings.geometry.w;
     if !under_header && !under_drawer {
-        return textureSampleLevel(scene, scene_sampler, in.uv, 0.0);
+        let source = textureSampleLevel(scene, scene_sampler, in.uv, 0.0);
+#ifdef BLUR_HORIZONTAL
+        return source;
+#else
+        // The home scene needs a legible left edge regardless of the active map.
+        if settings.geometry.z == 0.0 {
+            return source;
+        }
+        let uv = in.uv;
+        let film = max(source.rgb - vec3<f32>(0.014), vec3<f32>(0.0)) * vec3<f32>(1.05, 1.03, 1.08);
+        let vignette = 1.0 - smoothstep(0.27, 0.84, length((uv - vec2<f32>(0.64, 0.43)) * vec2<f32>(1.1, 1.0)));
+        let light = 0.34 + 0.66 * smoothstep(0.04, 0.60, uv.x + 0.11 * (uv.y - 0.5));
+        let shade = vec3<f32>(0.003, 0.009, 0.019);
+        let grade = mix(shade, film, light * vignette);
+        return vec4<f32>(grade, 1.0);
+#endif
     }
 
     // Separable Gaussian frost (18 logical-pixel sigma, 40-pixel radius).

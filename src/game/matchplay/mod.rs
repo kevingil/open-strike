@@ -1,11 +1,13 @@
-//! Local simulation authority. Future network input adapters feed ActorIntent; UI never awards damage/score.
+//! Match rules and spawn positions shared by offline play and dedicated servers.
+pub mod rounds;
 use crate::game::{
+    bots::navigation::Navigation,
     config::{GameConfig, GameMode, WeaponId},
     game::SimulationSet,
-    level::level::LoadedGameplayMapConfig,
+    map::MapConfig,
     net::NetRole,
     player::player::BODY_HEIGHT,
-    weapons::WeaponState,
+    weapons::{WeaponState, KNIFE},
     GameState,
 };
 use bevy::prelude::*;
@@ -24,6 +26,98 @@ impl Team {
         } else {
             1
         }
+    }
+}
+
+pub const ARMS_RACE: [WeaponId; 12] = [
+    WeaponId::Mp9,
+    WeaponId::Mac10,
+    WeaponId::P90,
+    WeaponId::Nova,
+    WeaponId::Xm1014,
+    WeaponId::Galil,
+    WeaponId::Famas,
+    WeaponId::M4a4,
+    WeaponId::AK47,
+    WeaponId::Ssg08,
+    WeaponId::Deagle,
+    WeaponId::Glock18,
+];
+pub const ARMS_RACE_LIMIT: u32 = ARMS_RACE.len() as u32;
+
+/// World-space feet and yaw used for both first entry and respawn.
+#[derive(Resource)]
+pub struct SpawnLayout {
+    pads: [Vec<(Vec3, f32)>; 2],
+}
+
+impl SpawnLayout {
+    pub fn new(mode: &GameMode, map: &MapConfig, navigation: &Navigation) -> Self {
+        let transform = map.transform.to_transform();
+        let pads = [Team::Attacker, Team::Defender].map(|team| {
+            let mut points: Vec<_> = map
+                .spawn_points
+                .iter()
+                .filter(|s| !mode.teams() || s.team.is_none() || s.team == Some(team))
+                .map(|s| {
+                    (
+                        transform.transform_point(s.position.to_vec3()),
+                        s.rotation.to_radians(),
+                    )
+                })
+                .collect();
+            // Six team pads cannot seat eight solo players. Include the map's
+            // authored destinations after navigation has validated their routes.
+            if mode.free_for_all() {
+                for &node in &navigation.destinations {
+                    let feet = navigation.positions[node];
+                    if points.iter().all(|(p, _)| p.distance(feet) >= 1.5) {
+                        points.push((feet, 0.0));
+                    }
+                }
+            }
+            points
+        });
+        let mut layout = Self { pads };
+        // Expand larger squads outwards along connected floor cells from their
+        // authored starts. Reserve both teams' pads before allocating new ones.
+        if mode.rounds() {
+            for team in [Team::Attacker, Team::Defender] {
+                let mut queue = std::collections::VecDeque::new();
+                let mut seen = vec![false; navigation.positions.len()];
+                for &(position, yaw) in layout.for_team(team) {
+                    if let Some(node) = navigation.nearest(position) {
+                        queue.push_back((node, yaw));
+                        seen[node] = true;
+                    }
+                }
+                while layout.for_team(team).len() < mode.team_size() {
+                    let Some((node, yaw)) = queue.pop_front() else {
+                        break;
+                    };
+                    let p = navigation.positions[node];
+                    if layout
+                        .pads
+                        .iter()
+                        .flatten()
+                        .all(|(other, _)| p.distance(*other) >= 1.5)
+                    {
+                        layout.pads[team.index()].push((p, yaw));
+                    }
+                    for &edge in &navigation.edges[node] {
+                        if !seen[edge] {
+                            seen[edge] = true;
+                            queue.push_back((edge, yaw));
+                        }
+                    }
+                }
+            }
+        }
+        layout
+    }
+
+    pub fn for_team(&self, team: Team) -> &[(Vec3, f32)] {
+        &self.pads[team.index()]
     }
 }
 
@@ -88,9 +182,29 @@ pub struct ActorIntent {
 
 #[derive(Resource, Default)]
 pub struct MatchSession {
+    /// Team totals in TDM, the two highest individual scores in DM.
     pub score: [u32; 2],
+    pub practice_hits: u32,
+    pub practice_streak: u32,
+    pub practice_best: u32,
+    winner: Option<Winner>,
     pub elapsed: f32,
     pub result: String,
+}
+
+enum Winner {
+    Team(Team),
+    Player(Entity),
+}
+
+impl MatchSession {
+    pub fn won(&self, id: Entity, team: Team) -> bool {
+        match self.winner {
+            Some(Winner::Player(winner)) => id == winner,
+            Some(Winner::Team(side)) => team == side,
+            None => false,
+        }
+    }
 }
 
 #[derive(Event, Clone)]
@@ -108,8 +222,15 @@ pub struct KillNotice {
 pub struct MatchPlugin;
 impl Plugin for MatchPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<MatchSession>()
+        app.add_plugins(rounds::RoundPlugin)
+            .init_resource::<MatchSession>()
             .add_event::<KillNotice>()
+            // A frame may have several fixed ticks before Finished takes effect.
+            .configure_sets(
+                FixedUpdate,
+                SimulationSet::Combat
+                    .run_if(|session: Res<MatchSession>| session.result.is_empty()),
+            )
             .add_systems(OnEnter(GameState::Loading), reset_match)
             .add_systems(
                 FixedUpdate,
@@ -127,7 +248,7 @@ pub fn update_match(
     time: Res<Time>,
     role: Res<NetRole>,
     config: Res<GameConfig>,
-    map: Res<LoadedGameplayMapConfig>,
+    spawns: Res<SpawnLayout>,
     mut commands: Commands,
     mut session: ResMut<MatchSession>,
     mut next: ResMut<NextState<GameState>>,
@@ -143,6 +264,9 @@ pub fn update_match(
         &mut ActorIntent,
     )>,
 ) {
+    if config.mode.rounds() || !session.result.is_empty() {
+        return;
+    }
     let dt = time.delta_secs();
     session.elapsed += dt;
     let mut positions: Vec<(Entity, Vec3)> = actors
@@ -161,6 +285,20 @@ pub fn update_match(
         mut intent,
     ) in &mut actors
     {
+        // Resolve all promotions and melee demotions once after the combat tick.
+        if config.mode == GameMode::ArmsRace {
+            if let Some(&gun) = ARMS_RACE.get(actor.kills as usize) {
+                if weapon.gun != gun {
+                    *weapon = WeaponState {
+                        shots: weapon.shots,
+                        slashes: weapon.slashes,
+                        equips: weapon.equips + 1,
+                        equip_remaining: KNIFE.equip_seconds,
+                        ..WeaponState::armed(gun, weapon.melee_weapon)
+                    };
+                }
+            }
+        }
         actor.protection_remaining = (actor.protection_remaining - dt).max(0.0);
         if transform.translation.y < -30.0 && actor.alive() && !role.is_client() {
             commands.entity(entity).insert(ColliderDisabled);
@@ -185,21 +323,13 @@ pub fn update_match(
         if actor.respawn_remaining > 0.0 {
             continue;
         }
-        let Some(map) = &map.config else { continue };
-        let candidates: Vec<_> = map
-            .spawn_points
-            .iter()
-            .filter(|s| !config.mode.teams() || s.team.is_none() || s.team == Some(actor.team))
-            .collect();
+        let candidates = spawns.for_team(actor.team);
         let Ok(physics) = context.single() else {
             continue;
         };
         for i in 0..candidates.len() {
-            let spawn = candidates[(i + actor.slot + actor.deaths as usize) % candidates.len()];
-            let feet = map
-                .transform
-                .to_transform()
-                .transform_point(spawn.position.to_vec3());
+            let (feet, yaw) =
+                candidates[(i + actor.slot + actor.deaths as usize) % candidates.len()];
             let center = feet + Vec3::Y * (BODY_HEIGHT * 0.5 + 0.03);
             if positions
                 .iter()
@@ -228,7 +358,7 @@ pub fn update_match(
             transform.translation = center;
             controller.height = BODY_HEIGHT;
             controller.ground_tick = 0;
-            input.yaw = spawn.rotation.to_radians();
+            input.yaw = yaw;
             input.pitch = 0.0;
             *weapon = WeaponState::armed(weapon.gun, weapon.melee_weapon);
             actor.health = 100.0;
@@ -243,36 +373,59 @@ pub fn update_match(
     if role.is_client() || !config.mode.scored() {
         return;
     }
-    let top = actors
-        .iter()
-        .map(|(_, a, ..)| (a.kills, a.name.clone()))
-        .max_by_key(|(kills, _)| *kills);
-    let limit_hit = config
-        .match_settings
-        .score_limit
-        .is_some_and(|s| match config.mode {
-            GameMode::Deathmatch => top.as_ref().is_some_and(|(kills, _)| *kills >= s),
-            _ => session.score.iter().any(|v| *v >= s),
-        });
-    if config
+    let mut leader = None;
+    if config.mode.free_for_all() {
+        let mut top = [0, 0];
+        for (entity, actor, ..) in actors.iter() {
+            if actor.kills > top[0] {
+                top = [actor.kills, top[0]];
+                leader = Some((entity, actor));
+            } else {
+                top[1] = top[1].max(actor.kills);
+            }
+        }
+        session.score = top;
+    }
+
+    let score_limit = if config.mode == GameMode::ArmsRace {
+        Some(ARMS_RACE_LIMIT)
+    } else {
+        config.match_settings.score_limit
+    };
+    let limit_hit =
+        score_limit.is_some_and(|limit| session.score.iter().any(|&score| score >= limit));
+    let expired = config
         .match_settings
         .time_limit
-        .is_some_and(|d| session.elapsed >= d.as_secs_f32())
-        || limit_hit
-    {
-        session.result = if config.mode == GameMode::Deathmatch {
-            top.map(|(_, name)| format!("{name} WINS"))
-                .unwrap_or_else(|| "DRAW".into())
-        } else {
-            match session.score[0].cmp(&session.score[1]) {
-                std::cmp::Ordering::Greater => "ATTACKERS WIN",
-                std::cmp::Ordering::Less => "DEFENDERS WIN",
-                _ => "DRAW",
-            }
-            .into()
-        };
-        next.set(GameState::Finished);
+        .is_some_and(|limit| session.elapsed >= limit.as_secs_f32());
+    if !limit_hit && !expired {
+        return;
     }
+
+    let [first, second] = session.score;
+    let (result, winner) = if first == second {
+        ("DRAW".to_owned(), None)
+    } else if let Some((id, actor)) = leader {
+        let result = if !role.online() && actor.slot == 0 {
+            "YOU WIN".to_owned()
+        } else {
+            format!("{} WINS", actor.name)
+        };
+        (result, Some(Winner::Player(id)))
+    } else if first > second {
+        (
+            "ATTACKERS WIN".to_owned(),
+            Some(Winner::Team(Team::Attacker)),
+        )
+    } else {
+        (
+            "DEFENDERS WIN".to_owned(),
+            Some(Winner::Team(Team::Defender)),
+        )
+    };
+    session.result = result;
+    session.winner = winner;
+    next.set(GameState::Finished);
 }
 
 /// Free-for-all treats every other actor as hostile.

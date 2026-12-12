@@ -24,6 +24,8 @@ path = "src/bin/open_strike_server.rs"
 [features]
 default = ["dynamic_bevy"]
 dynamic_bevy = ["bevy/dynamic_linking"]
+# Native inspector and capture tools are automatic in debug, opt-in for release.
+dev-tools = []
 # Browser client. Pair with `--no-default-features` so `dynamic_bevy` stays off.
 # SQLite and hub HTTP are omitted by the wasm32 target, not by this feature.
 web = []

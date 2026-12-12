@@ -170,7 +170,7 @@ fn setup(mut commands: Commands) {
                 Node {
                     position_type: PositionType::Absolute,
                     right: Val::Px(8.),
-                    top: Val::Px(16.),
+                    top: Val::Px(12.),
                     width: Val::Px(40.),
                     height: Val::Px(40.),
                     border: UiRect::all(Val::Px(1.)),
@@ -182,7 +182,7 @@ fn setup(mut commands: Commands) {
                 BorderColor(ACCENT),
             ))
             .with_children(|button| {
-                button.spawn((ProfileInitials, label("—", 16., WHITE)));
+                button.spawn((ProfileInitials, label("OS", 16., WHITE)));
                 for (badge, color, top) in [
                     (Badge::Offline, Color::srgb(0.85, 0.28, 0.24), -4.),
                     (Badge::Requests, ACCENT, 30.),
@@ -312,7 +312,7 @@ fn badges(
                 .take(2)
                 .collect::<String>()
                 .to_uppercase(),
-            None => "—".into(),
+            None => "OS".into(),
         };
         if **text != value {
             **text = value;

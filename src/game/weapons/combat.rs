@@ -1,6 +1,6 @@
 use super::{ShotFired, WeaponSelection, WeaponState, KNIFE};
 use crate::game::{
-    config::GameConfig,
+    config::{GameConfig, GameMode},
     level::targets::{DeadTarget, Target},
     matchplay::{hostile, ActorIntent, Combatant, MatchSession},
     net::NetRole,
@@ -249,6 +249,9 @@ pub fn simulate_weapons(
             actor.health = (actor.health - (amount - absorbed)).max(0.0);
             if !actor.alive() {
                 actor.deaths += 1;
+                if config.mode == GameMode::ArmsRace && weapon_id.is_knife() {
+                    actor.kills = actor.kills.saturating_sub(1);
+                }
                 actor.respawn_remaining = config.match_settings.respawn_time.as_secs_f32();
                 killed = true;
                 victim_name = actor.name.clone();
@@ -262,7 +265,9 @@ pub fn simulate_weapons(
         if killed {
             if let Ok((_, _, mut actor, ..)) = actors.get_mut(shooter) {
                 actor.kills += 1;
-                session.score[actor.team.index()] += 1;
+                if config.mode == GameMode::TeamDeathmatch {
+                    session.score[actor.team.index()] += 1;
+                }
                 kills.write(crate::game::matchplay::KillNotice {
                     killer_entity: shooter,
                     victim_entity: victim,

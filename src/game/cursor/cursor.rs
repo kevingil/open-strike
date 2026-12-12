@@ -1,4 +1,4 @@
-use crate::game::{ui::pause_menu::ExitConfirmation, GameState};
+use crate::game::{net::NetRole, ui::pause_menu::ExitConfirmation, GameState};
 use bevy::{
     prelude::*,
     window::{CursorGrabMode, PrimaryWindow},
@@ -16,7 +16,9 @@ fn update_cursor(
     let Ok(mut window) = windows.single_mut() else {
         return;
     };
-    let active = *state.get() == GameState::Playing && window.focused;
+    let active = *state.get() == GameState::Playing
+        && window.focused
+        && !crate::game::dev_flag("CSRS_POSE_SHEET");
     window.cursor_options.grab_mode = if active {
         CursorGrabMode::Locked
     } else {
@@ -26,6 +28,7 @@ fn update_cursor(
 }
 fn manage_cursor(
     keys: Res<ButtonInput<KeyCode>>,
+    role: Res<NetRole>,
     state: Res<State<GameState>>,
     mut next: ResMut<NextState<GameState>>,
     mut confirmation: ResMut<ExitConfirmation>,
@@ -33,8 +36,9 @@ fn manage_cursor(
 ) {
     if *state.get() == GameState::Playing
         && windows.single().is_ok_and(|w| !w.focused)
-        && std::env::var_os("CSRS_CAPTURE").is_none()
-        && std::env::var_os("CSRS_ONLINE_SCENARIO").is_none()
+        && !crate::game::dev_flag("CSRS_CAPTURE")
+        && !crate::game::dev_flag("CSRS_POSE_SHEET")
+        && !crate::game::dev_flag("CSRS_ONLINE_SCENARIO")
     {
         next.set(GameState::Paused);
     }
@@ -55,6 +59,11 @@ fn manage_cursor(
     if keys.just_pressed(KeyCode::Enter)
         && matches!(state.get(), GameState::LoadFailed | GameState::Finished)
     {
-        next.set(GameState::Loading);
+        // A finished or failed online session needs a fresh hub ticket.
+        next.set(if role.is_client() {
+            GameState::MainMenu
+        } else {
+            GameState::Loading
+        });
     }
 }

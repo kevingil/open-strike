@@ -33,7 +33,7 @@ pub fn prepare(mut commands: Commands, server: Res<AssetServer>) {
 }
 pub fn team_color(team: Team) -> Color {
     match team {
-        Team::Attacker => Color::srgb(0.92, 0.78, 0.42),
-        Team::Defender => Color::srgb(0.60, 0.79, 0.96),
+        Team::Attacker => crate::game::ui::menu::style::ACCENT,
+        Team::Defender => crate::game::ui::menu::style::ICE,
     }
 }

@@ -1,14 +1,16 @@
 //! Shared presentation values for the local menu.
 use bevy::prelude::*;
 pub const HEADER: f32 = 64.0;
-pub const INK: Color = Color::srgba(0.045, 0.055, 0.065, 0.88);
-pub const GLASS: Color = Color::srgba(0.055, 0.075, 0.095, 0.84);
-pub const GLASS_SELECTED: Color = Color::srgba(0.30, 0.54, 0.63, 0.30);
-pub const PANEL: Color = Color::srgba(0.055, 0.067, 0.078, 0.86);
-pub const WHITE: Color = Color::srgb(0.97, 0.98, 0.99);
-pub const MUTED: Color = Color::srgb(0.80, 0.84, 0.87);
-pub const ACCENT: Color = Color::srgb(0.35, 0.80, 0.86);
-pub const SELECTED: Color = Color::srgba(0.17, 0.36, 0.40, 0.86);
+pub const INK: Color = Color::srgba(0.028, 0.054, 0.088, 0.96);
+pub const GLASS: Color = Color::srgba(0.025, 0.055, 0.09, 0.93);
+pub const GLASS_SELECTED: Color = Color::srgba(1., 0.29, 0.20, 0.16);
+pub const PANEL: Color = Color::srgba(0.055, 0.10, 0.16, 0.90);
+pub const BACKDROP: Color = Color::srgba(0.02, 0.05, 0.095, 0.84);
+pub const WHITE: Color = Color::srgb(1., 0.972, 0.925);
+pub const MUTED: Color = Color::srgb(0.68, 0.76, 0.82);
+pub const ACCENT: Color = Color::srgb(1., 0.34, 0.245);
+pub const ICE: Color = Color::srgb(0.38, 0.91, 0.88);
+pub const SELECTED: Color = Color::srgba(0.51, 0.135, 0.11, 0.93);
 #[derive(Component)]
 pub struct MenuText;
 pub fn apply_fonts(server: Res<AssetServer>, mut labels: Query<&mut TextFont, Added<MenuText>>) {

@@ -110,13 +110,18 @@ impl Plugin for GamePlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
             CorePlugin,
+            crate::game::finishes::FinishesPlugin,
+            crate::game::level::village::VillagePlugin,
+            #[cfg(any(debug_assertions, feature = "dev-tools"))]
             RapierDebugRenderPlugin::default().disabled(),
+            #[cfg(any(debug_assertions, feature = "dev-tools"))]
             crate::game::debug::DebugPlugin,
             window::WindowSettingsPlugin,
             crate::game::local::LocalStorePlugin,
             crate::game::hub::HubPlugin,
             crate::game::net::client::NetClientPlugin,
             ui::UiPlugin,
+            #[cfg(any(debug_assertions, feature = "dev-tools", feature = "web"))]
             crate::game::probe::ProbePlugin,
         ));
         #[cfg(feature = "web")]

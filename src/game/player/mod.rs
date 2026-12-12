@@ -10,4 +10,5 @@ pub mod movement;
 
 pub mod presentation;
 
+#[cfg(any(debug_assertions, feature = "dev-tools"))]
 pub mod contact_diagnostics;

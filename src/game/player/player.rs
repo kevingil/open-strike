@@ -8,7 +8,7 @@ use crate::game::{
     config::{GameConfig, GameMode, PlayerLoadout, PlayerSettings},
     level::level::LoadedGameplayMapConfig,
     map::create_camera_components,
-    matchplay::{ActorIntent, Combatant, Team},
+    matchplay::{ActorIntent, Combatant, SpawnLayout, Team},
     GameState,
 };
 use bevy::prelude::*;
@@ -88,8 +88,8 @@ pub struct ActorSpawn<'a> {
     pub team: Team,
     pub kind: ActorKind,
     pub name: Option<String>,
-    /// Feet position and yaw in radians; taken from the map's spawn points when None.
-    pub placement: Option<(Vec3, f32)>,
+    /// World-space feet position and yaw in radians.
+    pub placement: (Vec3, f32),
     pub melee_weapon: crate::game::config::WeaponId,
     pub primary_weapon: crate::game::config::WeaponId,
     pub skin: SkinId,
@@ -109,26 +109,7 @@ pub fn spawn_actor(
     let map = spawn.map;
     let team = spawn.team;
     let slot = spawn.slot;
-    let (feet, yaw) = spawn.placement.unwrap_or_else(|| {
-        let point = map
-            .spawn_points
-            .iter()
-            .filter(|s| s.team.is_none() || s.team == Some(team))
-            .nth(slot % 3)
-            .or_else(|| {
-                map.spawn_points
-                    .iter()
-                    .find(|s| s.team.is_none() || s.team == Some(team))
-            })
-            .or_else(|| map.spawn_points.first())
-            .expect("Validated spawn");
-        (
-            map.transform
-                .to_transform()
-                .transform_point(point.position.to_vec3()),
-            point.rotation.to_radians(),
-        )
-    });
+    let (feet, yaw) = spawn.placement;
     let center = feet + Vec3::Y * (BODY_HEIGHT * 0.5 + 0.03);
     let local = spawn.kind == ActorKind::LocalHuman;
     // Server-owned mirrors and remote players are placed, not integrated.
@@ -197,7 +178,7 @@ pub fn spawn_actor(
     match spawn.kind {
         ActorKind::LocalHuman => {
             commands.entity(body).insert(LocalPlayer);
-            if std::env::var_os("CSRS_BOT_PLAYER").is_some() {
+            if crate::game::dev_flag("CSRS_BOT_PLAYER") {
                 commands
                     .entity(body)
                     .insert(crate::game::bots::BotController::new(0));
@@ -252,6 +233,8 @@ pub fn spawn_actor(
             WorldCamera,
             SpatialListener::new(0.2),
             Camera3d::default(),
+            #[cfg(not(target_arch = "wasm32"))]
+            Msaa::Off,
             Camera {
                 hdr: true,
                 ..default()
@@ -273,7 +256,7 @@ pub fn spawn_actor(
             camera.insert(fog);
         }
         let camera = camera.id();
-        if std::env::var_os("CSRS_NO_VIEWMODEL").is_none() {
+        if !crate::game::dev_flag("CSRS_NO_VIEWMODEL") {
             crate::game::weapons::viewmodel::spawn(
                 commands, assets, gltfs, body, camera, spawn.skin,
             );
@@ -298,6 +281,7 @@ fn init_player(
     loadout: Res<PlayerLoadout>,
     config: Res<GameConfig>,
     map: Res<LoadedGameplayMapConfig>,
+    spawns: Res<SpawnLayout>,
 ) {
     let map = map
         .config
@@ -309,12 +293,12 @@ fn init_player(
         Team::Attacker
     };
     let count = match config.mode {
-        GameMode::TeamDeathmatch => 6,
-        GameMode::Deathmatch => 8,
-        GameMode::Freemode => 1,
+        _ if config.mode.teams() => config.mode.team_size() * 2,
+        GameMode::Deathmatch | GameMode::ArmsRace => 8.min(spawns.for_team(human_team).len()),
+        _ => 1,
     };
     for slot in 0..count {
-        let team = if config.mode == GameMode::Deathmatch {
+        let team = if config.mode.free_for_all() {
             if slot % 2 == 0 {
                 human_team
             } else if human_team == Team::Attacker {
@@ -322,22 +306,19 @@ fn init_player(
             } else {
                 Team::Attacker
             }
-        } else if slot < 3 {
+        } else if slot < config.mode.team_size() {
             human_team
         } else if human_team == Team::Attacker {
             Team::Defender
         } else {
             Team::Attacker
         };
-        let placement = (config.mode == GameMode::Deathmatch).then(|| {
-            let point = &map.spawn_points[slot % map.spawn_points.len()];
-            (
-                map.transform
-                    .to_transform()
-                    .transform_point(point.position.to_vec3()),
-                point.rotation.to_radians(),
-            )
-        });
+        let pad = if config.mode.teams() {
+            slot % config.mode.team_size()
+        } else {
+            slot
+        };
+        let placement = spawns.for_team(team)[pad];
         spawn_actor(
             &mut commands,
             &assets,
@@ -354,11 +335,15 @@ fn init_player(
                 name: None,
                 placement,
                 melee_weapon: loadout.melee_weapon,
-                primary_weapon: loadout.spawn_gun(if team == Team::Defender {
-                    crate::game::player::skins::PlayerSide::Defender
+                primary_weapon: if config.mode == GameMode::ArmsRace {
+                    crate::game::matchplay::ARMS_RACE[0]
                 } else {
-                    crate::game::player::skins::PlayerSide::Attacker
-                }),
+                    loadout.spawn_gun(if team == Team::Defender {
+                        crate::game::player::skins::PlayerSide::Defender
+                    } else {
+                        crate::game::player::skins::PlayerSide::Attacker
+                    })
+                },
                 skin: team_skin(team),
                 map,
                 cosmetic: true,

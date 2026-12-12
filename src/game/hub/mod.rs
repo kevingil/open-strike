@@ -1,5 +1,6 @@
 //! Client side of strike-hub: session, friends, presence and matchmaking, all
 //! non-blocking. HTTP runs on the IO task pool; results come back as `HubEvent`s.
+#[cfg(any(debug_assertions, feature = "dev-tools"))]
 pub mod scenario;
 use crate::game::{
     config::{GameConfig, GameMode, MapId},
@@ -378,12 +379,12 @@ impl HubClient {
             Some(json!({ "state": state })),
         );
     }
-    pub fn find_match(&mut self, mode: GameMode) {
+    pub fn find_match(&mut self, mode: GameMode, map: MapId) {
         self.request(
             HubRequest::FindMatch(mode.clone()),
             "POST",
             "/v1/match/find".into(),
-            Some(json!({ "mode": mode.key() })),
+            Some(json!({ "mode": mode.key(), "map": map.key() })),
         );
     }
     pub fn join_match(&mut self, server_id: &str) {

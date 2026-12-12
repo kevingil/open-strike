@@ -1,4 +1,4 @@
-//! Menu-owned scene metadata. No gameplay map, navigation or collision handles.
+//! Visual previews only. Original maps share the mesh with gameplay, without physics or navigation.
 use crate::game::{
     config::MapId,
     map::config::{ColorRgb, DirectionalLightConfig, LightingConfig, Vec3Config},
@@ -15,6 +15,16 @@ pub const MENU_VERTICAL_FOV: f32 = 50.0;
 pub fn menu_scene(map: &MapId) -> MenuSceneDefinition {
     match map {
         MapId::Mirage => mirage(),
+        MapId::Inferno => MenuSceneDefinition {
+            scene: "maps/inferno/inferno.glb#Scene0",
+            thumbnail: "maps/inferno/card.png",
+            ..dust2()
+        },
+        MapId::Solstice => MenuSceneDefinition {
+            scene: "maps/solstice/solstice.glb#Scene0",
+            thumbnail: "maps/solstice/card.png",
+            ..mirage()
+        },
         MapId::Dust2 | MapId::Warehouse => dust2(),
     }
 }
@@ -22,7 +32,8 @@ fn mirage() -> MenuSceneDefinition {
     MenuSceneDefinition {
         scene: "generated/menu/mirage.glb#Scene0",
         thumbnail: "generated/menu/mirage-card.png",
-        camera: Transform::from_xyz(0., 1.05, 2.4).looking_at(Vec3::new(0., 0.94, 0.), Vec3::Y),
+        camera: Transform::from_xyz(-0.36, 1.38, 1.28)
+            .looking_at(Vec3::new(-0.36, 1.36, 0.), Vec3::Y),
         character: Transform::from_rotation(Quat::from_rotation_y(-0.32)),
         lighting: LightingConfig {
             ambient_color: ColorRgb {
@@ -53,8 +64,9 @@ fn dust2() -> MenuSceneDefinition {
     MenuSceneDefinition {
         scene: "generated/menu/dust2.glb#Scene0",
         thumbnail: "generated/menu/dust2-card.png",
-        // A near-level, full-body portrait: head just below the bar, boots near the footer.
-        camera: Transform::from_xyz(0., 1.05, 2.4).looking_at(Vec3::new(0., 0.94, 0.), Vec3::Y),
+        // Offset portrait leaves room for the title and actions.
+        camera: Transform::from_xyz(-0.36, 1.38, 1.28)
+            .looking_at(Vec3::new(-0.36, 1.36, 0.), Vec3::Y),
         character: Transform::from_rotation(Quat::from_rotation_y(-0.32)),
         lighting: LightingConfig {
             ambient_color: ColorRgb {

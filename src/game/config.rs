@@ -15,7 +15,11 @@ impl Default for GameConfig {
     fn default() -> Self {
         Self {
             mode: GameMode::default(),
-            map: MapId::default(),
+            map: if cfg!(feature = "web") {
+                MapId::Dust2
+            } else {
+                MapId::Inferno
+            },
             match_settings: MatchSettings::default(),
             bot_difficulty: BotDifficulty::default(),
         }
@@ -67,6 +71,12 @@ pub enum GameMode {
     Deathmatch,
     #[default]
     TeamDeathmatch,
+    ArmsRace,
+    Defusal,
+    Rescue,
+    Wingman,
+    Casual,
+    Competitive,
 }
 
 impl GameMode {
@@ -75,17 +85,47 @@ impl GameMode {
             GameMode::Freemode => "Freemode",
             GameMode::Deathmatch => "Deathmatch",
             GameMode::TeamDeathmatch => "Team Deathmatch",
+            GameMode::ArmsRace => "Arms Race",
+            Self::Defusal => "Defusal",
+            Self::Rescue => "Rescue",
+            Self::Wingman => "Wingman",
+            Self::Casual => "Casual",
+            Self::Competitive => "Competitive",
         }
     }
 
     /// Whether actors are grouped into two sides; free-for-all treats everyone as hostile.
     pub fn teams(&self) -> bool {
-        matches!(self, GameMode::TeamDeathmatch)
+        self.rounds() || matches!(self, Self::TeamDeathmatch)
+    }
+
+    pub fn rounds(&self) -> bool {
+        matches!(
+            self,
+            Self::Defusal | Self::Rescue | Self::Wingman | Self::Casual | Self::Competitive
+        )
+    }
+
+    pub fn team_size(&self) -> usize {
+        match self {
+            Self::Wingman => 2,
+            Self::Competitive => 5,
+            Self::Casual => 6,
+            _ => 3,
+        }
+    }
+
+    pub fn online(&self) -> bool {
+        matches!(self, Self::TeamDeathmatch | Self::Deathmatch)
+    }
+
+    pub fn free_for_all(&self) -> bool {
+        matches!(self, GameMode::Deathmatch | GameMode::ArmsRace)
     }
 
     /// Whether the match keeps score and ends on time or score limits.
     pub fn scored(&self) -> bool {
-        matches!(self, GameMode::Deathmatch | GameMode::TeamDeathmatch)
+        self.teams() || self.free_for_all()
     }
 
     /// Short identifier used by the hub and the server command line.
@@ -94,6 +134,12 @@ impl GameMode {
             GameMode::Freemode => "free",
             GameMode::Deathmatch => "dm",
             GameMode::TeamDeathmatch => "tdm",
+            GameMode::ArmsRace => "arms",
+            Self::Defusal => "defusal",
+            Self::Rescue => "rescue",
+            Self::Wingman => "wingman",
+            Self::Casual => "casual",
+            Self::Competitive => "competitive",
         }
     }
 
@@ -102,6 +148,12 @@ impl GameMode {
             "free" => Some(GameMode::Freemode),
             "dm" => Some(GameMode::Deathmatch),
             "tdm" => Some(GameMode::TeamDeathmatch),
+            "arms" => Some(GameMode::ArmsRace),
+            "defusal" => Some(Self::Defusal),
+            "rescue" => Some(Self::Rescue),
+            "wingman" => Some(Self::Wingman),
+            "casual" => Some(Self::Casual),
+            "competitive" => Some(Self::Competitive),
             _ => None,
         }
     }
@@ -111,6 +163,12 @@ impl GameMode {
             GameMode::Freemode => 0,
             GameMode::Deathmatch => 1,
             GameMode::TeamDeathmatch => 2,
+            GameMode::ArmsRace => 3,
+            Self::Defusal => 4,
+            Self::Rescue => 5,
+            Self::Wingman => 6,
+            Self::Casual => 7,
+            Self::Competitive => 8,
         }
     }
 
@@ -118,6 +176,12 @@ impl GameMode {
         match code {
             1 => GameMode::Deathmatch,
             2 => GameMode::TeamDeathmatch,
+            3 => GameMode::ArmsRace,
+            4 => Self::Defusal,
+            5 => Self::Rescue,
+            6 => Self::Wingman,
+            7 => Self::Casual,
+            8 => Self::Competitive,
             _ => GameMode::Freemode,
         }
     }
@@ -130,16 +194,20 @@ pub enum MapId {
     #[default]
     Dust2,
     Mirage,
+    Inferno,
+    Solstice,
 }
 
 impl MapId {
-    pub const PLAYABLE: [Self; 2] = [Self::Dust2, Self::Mirage];
+    pub const PLAYABLE: [Self; 4] = [Self::Dust2, Self::Mirage, Self::Inferno, Self::Solstice];
 
     pub fn name(&self) -> &'static str {
         match self {
             MapId::Warehouse => "Warehouse",
             MapId::Dust2 => "Dust 2",
             MapId::Mirage => "Mirage",
+            MapId::Inferno => "Inferno",
+            MapId::Solstice => "Solstice",
         }
     }
 
@@ -148,6 +216,8 @@ impl MapId {
             MapId::Warehouse => "warehouse",
             MapId::Dust2 => "dust2",
             MapId::Mirage => "mirage",
+            MapId::Inferno => "inferno",
+            MapId::Solstice => "solstice",
         }
     }
 
@@ -156,6 +226,8 @@ impl MapId {
             "warehouse" => Some(MapId::Warehouse),
             "dust2" => Some(MapId::Dust2),
             "mirage" => Some(MapId::Mirage),
+            "inferno" | "cinder" => Some(MapId::Inferno),
+            "solstice" => Some(MapId::Solstice),
             _ => None,
         }
     }
@@ -165,6 +237,8 @@ impl MapId {
             MapId::Warehouse => 0,
             MapId::Dust2 => 1,
             MapId::Mirage => 2,
+            MapId::Inferno => 3,
+            MapId::Solstice => 4,
         }
     }
 
@@ -172,6 +246,8 @@ impl MapId {
         match code {
             0 => MapId::Warehouse,
             2 => MapId::Mirage,
+            3 => MapId::Inferno,
+            4 => MapId::Solstice,
             _ => MapId::Dust2,
         }
     }
@@ -182,6 +258,8 @@ impl MapId {
             MapId::Warehouse => "maps/warehouse/config.map.ron",
             MapId::Dust2 => "maps/de_dust_2/config.map.ron",
             MapId::Mirage => "maps/de_mirage/config.map.ron",
+            MapId::Inferno => "maps/inferno/config.map.ron",
+            MapId::Solstice => "maps/solstice/config.map.ron",
         }
     }
 }
@@ -784,7 +862,11 @@ impl SideBuyLoadout {
     }
 
     pub fn first_gun(&self) -> Option<WeaponId> {
-        for category in [BuyCategory::Rifles, BuyCategory::MidTier, BuyCategory::Pistols] {
+        for category in [
+            BuyCategory::Rifles,
+            BuyCategory::MidTier,
+            BuyCategory::Pistols,
+        ] {
             if let Some(weapon) = self.slots(category).iter().flatten().next() {
                 return Some(*weapon);
             }

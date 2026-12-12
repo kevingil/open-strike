@@ -1034,18 +1034,39 @@ async fn match_find(
     Json(body): Json<FindBody>,
 ) -> Result<Json<Value>, HubError> {
     let me = authenticate(&hub, &headers)?;
-    let map = body.map.unwrap_or_else(|| "dust2".into());
+    let map = match body.map.as_deref() {
+        Some("cinder") => Some("inferno"),
+        key => key,
+    };
+    if !matches!(body.mode.as_str(), "tdm" | "dm") {
+        return Err(err(
+            StatusCode::BAD_REQUEST,
+            "invalid_mode",
+            "Online matches support dm and tdm",
+        ));
+    }
+    if !matches!(
+        map,
+        None | Some("inferno" | "solstice" | "dust2" | "mirage")
+    ) {
+        return Err(err(
+            StatusCode::BAD_REQUEST,
+            "invalid_map",
+            "Unknown multiplayer map",
+        ));
+    }
     let existing = {
         let db = hub.db.lock().unwrap();
         server_rows(&db).into_iter().find(|s| {
             s["mode"] == body.mode
+                && map.is_none_or(|key| s["map"] == key)
                 && s["players"].as_i64() < s["max_players"].as_i64()
                 && s["phase"] != "finished"
         })
     };
     let server = match existing {
         Some(s) => s,
-        None => spawn_server(&hub, &body.mode, &map).await?,
+        None => spawn_server(&hub, &body.mode, map.unwrap_or("dust2")).await?,
     };
     let db = hub.db.lock().unwrap();
     Ok(Json(issue_ticket(&db, me.id, &server)))

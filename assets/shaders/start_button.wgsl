@@ -41,16 +41,12 @@ fn fragment(in: UiVertexOutput) -> @location(0) vec4<f32> {
     let contour = 1.0 - smoothstep(line_width * 0.35, line_width * 1.25, distance_to_line);
 
     let glow = 0.5 + 0.5 * sin(p.x * 0.65 - p.y * 0.45 + time * 0.22);
-    var color = mix(vec3<f32>(0.002, 0.035, 0.001), vec3<f32>(0.008, 0.095, 0.002), glow);
-    color += contour * vec3<f32>(0.006, 0.075, 0.0015);
-    color *= 1.0 + hover * 0.45 - pressed * 0.3;
-
-    // A crisp green frame with a soft inner glow, without moving the hit target.
-    let edge = min(in.uv, vec2<f32>(1.0) - in.uv) * in.size;
-    let distance_to_edge = min(edge.x, edge.y);
-    color += exp(-distance_to_edge * 0.24)
-        * vec3<f32>(0.005 + hover * 0.015, 0.045 + hover * 0.10, 0.001);
-    let border = 1.0 - smoothstep(0.7, 1.5, distance_to_edge);
-    color = mix(color, vec3<f32>(0.025 + hover * 0.07, 0.38 + hover * 0.28, 0.003), border);
-    return vec4<f32>(color, 1.0);
+    var color = mix(vec3<f32>(0.94, 0.054, 0.032), vec3<f32>(1.0, 0.13, 0.06), glow);
+    color += contour * vec3<f32>(0.055, 0.034, 0.016);
+    let x = in.uv.x + in.uv.y * 0.08;
+    let sweep = 1.0 - smoothstep(0.0, 0.14, abs(x - (1.45 * hover - 0.18)));
+    color += vec3<f32>(0.02, 0.14, 0.1) * (hover + sweep);
+    let cut = min(in.uv.x * aspect + in.uv.y, (1.0 - in.uv.x) * aspect + 1.0 - in.uv.y);
+    let mask = smoothstep(0.14, 0.17, cut);
+    return vec4<f32>(color * (1.0 - pressed * 0.35), mask);
 }

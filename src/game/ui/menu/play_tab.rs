@@ -2,7 +2,7 @@ use super::{
     scene_definition::menu_scene,
     start_button::{self, StartButtonMaterial},
     style::*,
-    LocalMatchOption, MenuPage, MenuTab,
+    MenuPage, MenuTab,
 };
 use crate::game::{
     config::{GameConfig, GameMode, MapId},
@@ -22,30 +22,35 @@ struct MatchDetails;
 #[derive(Resource, Default)]
 struct StartPending(bool);
 #[derive(Component)]
-struct OnlineModeButton(GameMode);
+struct ModeButton(GameMode);
+#[derive(Component)]
+struct FindMatch;
 #[derive(Component)]
 struct OnlineStatus;
 impl Plugin for PlayTabPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<StartPending>()
-            .add_plugins(UiMaterialPlugin::<StartButtonMaterial>::default())
-            .add_systems(Startup, setup)
-            .add_systems(
-                OnEnter(GameState::MainMenu),
-                |mut pending: ResMut<StartPending>| pending.0 = false,
+        app.add_systems(
+            Update,
+            start_button::animate.run_if(in_state(GameState::MainMenu)),
+        )
+        .init_resource::<StartPending>()
+        .add_plugins(UiMaterialPlugin::<StartButtonMaterial>::default())
+        .add_systems(Startup, setup)
+        .add_systems(
+            OnEnter(GameState::MainMenu),
+            |mut pending: ResMut<StartPending>| pending.0 = false,
+        )
+        .add_systems(
+            Update,
+            (
+                interact,
+                selected_cards,
+                details,
+                online_buttons,
+                online_status,
             )
-            .add_systems(
-                Update,
-                (
-                    interact,
-                    selected_cards,
-                    details,
-                    start_button::animate,
-                    online_buttons,
-                    online_status,
-                )
-                    .run_if(in_state(GameState::MainMenu).and(in_state(MenuTab::Play))),
-            );
+                .run_if(in_state(GameState::MainMenu).and(in_state(MenuTab::Play))),
+        );
     }
 }
 fn setup(
@@ -61,7 +66,7 @@ fn setup(
                 row_gap: Val::Px(0.),
                 ..page()
             },
-            BackgroundColor(Color::srgba(0.16, 0.19, 0.22, 0.68)),
+            BackgroundColor(BACKDROP),
             GlobalZIndex(150),
         ))
         .with_children(|root| {
@@ -69,6 +74,7 @@ fn setup(
                 Node {
                     width: Val::Percent(100.),
                     min_height: Val::Px(58.),
+                    flex_wrap: FlexWrap::Wrap,
                     flex_shrink: 0.,
                     justify_content: JustifyContent::Center,
                     align_items: AlignItems::Center,
@@ -78,76 +84,40 @@ fn setup(
                 BorderColor(Color::srgba(1., 1., 1., 0.14)),
             ))
             .with_children(|modes| {
-                modes
-                    .spawn((
-                        Node {
-                            padding: UiRect::axes(Val::Px(20.), Val::Px(9.)),
-                            ..button()
-                        },
-                        BackgroundColor(GLASS_SELECTED),
-                        BorderColor(ACCENT),
-                    ))
-                    .with_child(label(
-                        format!("LOCAL · {}", LocalMatchOption::LABEL.to_uppercase()),
-                        17.,
-                        ACCENT,
-                    ));
                 for (mode, text) in [
-                    (GameMode::Deathmatch, "ONLINE · DEATHMATCH"),
-                    (GameMode::TeamDeathmatch, "ONLINE · TEAM DEATHMATCH"),
+                    (GameMode::TeamDeathmatch, "TEAM DEATHMATCH"),
+                    (GameMode::Deathmatch, "FREE FOR ALL"),
+                    (GameMode::ArmsRace, "ARMS RACE"),
+                    (GameMode::Defusal, "DEFUSAL"),
+                    (GameMode::Rescue, "RESCUE"),
+                    (GameMode::Wingman, "WINGMAN"),
+                    (GameMode::Casual, "CASUAL"),
+                    (GameMode::Competitive, "COMPETITIVE"),
                 ] {
                     modes
                         .spawn((
-                            OnlineModeButton(mode),
+                            ModeButton(mode),
                             Button,
                             Node {
-                                padding: UiRect::axes(Val::Px(20.), Val::Px(9.)),
-                                margin: UiRect::left(Val::Px(12.)),
+                                padding: UiRect::axes(Val::VMin(1.8), Val::Px(11.)),
                                 ..button()
                             },
-                            BackgroundColor(Color::srgba(1., 1., 1., 0.04)),
+                            BackgroundColor(Color::NONE),
                             BorderColor(Color::NONE),
                         ))
-                        .with_child(label(text, 17., MUTED));
+                        .with_child(label(text, 15., WHITE));
                 }
-                modes.spawn((
-                    OnlineStatus,
-                    label("", 12., MUTED),
-                    Node {
-                        margin: UiRect::left(Val::Px(18.)),
-                        ..default()
-                    },
-                ));
             });
             root.spawn(Node {
-                display: Display::Grid,
-                grid_template_columns: RepeatedGridTrack::flex(3, 1.),
+                width: Val::Percent(100.),
                 flex_grow: 1.,
                 min_height: Val::Px(0.),
-                padding: UiRect::all(Val::VMin(4.)),
-                column_gap: Val::VMin(3.),
-                align_items: AlignItems::Start,
-                overflow: Overflow::scroll_y(),
+                column_gap: Val::VMin(2.),
+                justify_content: JustifyContent::Center,
+                align_items: AlignItems::Center,
                 ..default()
             })
             .with_children(|row| {
-                row.spawn(Node {
-                    flex_direction: FlexDirection::Column,
-                    row_gap: Val::Px(18.),
-                    width: Val::Percent(100.),
-                    min_width: Val::Px(0.),
-                    padding: UiRect::top(Val::Px(12.)),
-                    ..default()
-                })
-                .with_children(|info| {
-                    info.spawn(label("Deathmatch", 28., WHITE));
-                    info.spawn((MatchDetails, label("", 17., WHITE)));
-                    info.spawn(label(
-                        "Eliminate the opposing team.\nRespawn and rejoin the fight.",
-                        16.,
-                        MUTED,
-                    ));
-                });
                 for map in MapId::PLAYABLE {
                     map_card(row, &server, map);
                 }
@@ -156,7 +126,9 @@ fn setup(
                 Node {
                     width: Val::Percent(100.),
                     flex_shrink: 0.,
-                    justify_content: JustifyContent::End,
+                    justify_content: JustifyContent::SpaceBetween,
+                    align_items: AlignItems::Center,
+                    column_gap: Val::VMin(1.5),
                     padding: UiRect::axes(Val::VMin(4.), Val::Px(16.)),
                     border: UiRect::top(Val::Px(1.)),
                     ..default()
@@ -165,11 +137,36 @@ fn setup(
             ))
             .with_children(|footer| {
                 footer
+                    .spawn(Node {
+                        flex_direction: FlexDirection::Column,
+                        flex_grow: 1.,
+                        row_gap: Val::Px(5.),
+                        ..default()
+                    })
+                    .with_children(|info| {
+                        info.spawn((MatchDetails, label("", 16., WHITE)));
+                        info.spawn((OnlineStatus, label("", 13., MUTED)));
+                    });
+                footer
+                    .spawn((
+                        Button,
+                        FindMatch,
+                        Node {
+                            height: Val::Px(52.),
+                            width: Val::VMin(25.),
+                            border: UiRect::all(Val::Px(1.)),
+                            ..button()
+                        },
+                        BorderColor(MUTED.with_alpha(0.35)),
+                        BackgroundColor(GLASS),
+                    ))
+                    .with_child(label("FIND ONLINE", 16., WHITE));
+                footer
                     .spawn((
                         StartGameButton,
                         Button,
                         Node {
-                            width: Val::Px(260.),
+                            width: Val::VMin(30.),
                             max_width: Val::Percent(100.),
                             height: Val::Px(52.),
                             align_items: AlignItems::Center,
@@ -185,7 +182,11 @@ fn setup(
                             Val::Px(9.),
                         ),
                     ))
-                    .with_child(label("START GAME", 21., start_button::LABEL_COLOR));
+                    .with_children(|button| {
+                        button
+                            .spawn(label("PLAY LOCAL", 19., start_button::LABEL_COLOR))
+                            .remove::<TextShadow>();
+                    });
             });
         });
 }
@@ -196,8 +197,9 @@ fn map_card(row: &mut ChildSpawnerCommands, server: &AssetServer, map: MapId) {
         MapCard(map),
         Button,
         Node {
-            width: Val::VMin(28.),
-            height: Val::VMin(49.),
+            width: Val::VMin(31.),
+            height: Val::VMin(55.),
+            max_height: Val::Percent(94.),
             max_width: Val::Percent(100.),
             justify_self: JustifySelf::Center,
             border: UiRect::all(Val::Px(2.)),
@@ -206,11 +208,7 @@ fn map_card(row: &mut ChildSpawnerCommands, server: &AssetServer, map: MapId) {
             ..default()
         },
         BackgroundColor(PANEL),
-        BorderColor(if map == MapId::default() {
-            ACCENT
-        } else {
-            Color::NONE
-        }),
+        BorderColor(Color::NONE),
     ))
     .with_children(|card| {
         card.spawn((
@@ -229,11 +227,7 @@ fn map_card(row: &mut ChildSpawnerCommands, server: &AssetServer, map: MapId) {
                 top: Val::Px(10.),
                 right: Val::Px(10.),
                 padding: UiRect::all(Val::Px(8.)),
-                display: if map == MapId::default() {
-                    Display::Flex
-                } else {
-                    Display::None
-                },
+                display: Display::None,
                 ..default()
             },
             BackgroundColor(SELECTED),
@@ -250,7 +244,14 @@ fn map_card(row: &mut ChildSpawnerCommands, server: &AssetServer, map: MapId) {
         ))
         .with_children(|name| {
             name.spawn(label(map.name().to_uppercase(), 28., WHITE));
-            name.spawn(label("DEATHMATCH", 12., ACCENT));
+            let district = match map {
+                MapId::Inferno => "BELL QUARTER",
+                MapId::Solstice => "DESERT COURT",
+                MapId::Dust2 => "OLD TOWN",
+                MapId::Mirage => "MARKET DISTRICT",
+                MapId::Warehouse => "TRAINING RANGE",
+            };
+            name.spawn(label(district, 12., ICE));
         });
     });
 }
@@ -269,9 +270,20 @@ fn details(config: Res<GameConfig>, mut labels: Query<&mut Text, With<MatchDetai
         .score_limit
         .map(|v| format!("First to {v} kills"))
         .unwrap_or("No score limit".into());
+    let size = config.mode.team_size();
+    let format = match config.mode {
+        GameMode::ArmsRace => format!(
+            "Free for all   /   {} stages   /   {time}",
+            crate::game::matchplay::ARMS_RACE_LIMIT
+        ),
+        GameMode::Deathmatch => format!("Up to 8 players   /   {time}   /   {score}"),
+        GameMode::TeamDeathmatch => format!("3v3   /   {time}   /   {score}"),
+        _ => format!("{size}v{size}   /   Elimination rounds"),
+    };
     for mut text in &mut labels {
         **text = format!(
-            "Local bots · {} · 3v3\n{time} · {score}",
+            "{}   /   {format}   /   {} bots",
+            config.map.name(),
             config.bot_difficulty.name()
         );
     }
@@ -280,17 +292,42 @@ fn interact(
     mut config: ResMut<GameConfig>,
     mut pending: ResMut<StartPending>,
     mut next: ResMut<NextState<GameState>>,
+    mut modes: Query<(
+        &Interaction,
+        &ModeButton,
+        &mut BackgroundColor,
+        &mut BorderColor,
+    )>,
+    forms: Res<HubForms>,
     cards: Query<(&Interaction, &MapCard), Changed<Interaction>>,
     buttons: Query<&Interaction, (Changed<Interaction>, With<StartGameButton>)>,
 ) {
+    if pending.0 || forms.busy {
+        return;
+    }
+    for (interaction, mode, _, _) in &mut modes {
+        if *interaction == Interaction::Pressed && config.mode != mode.0 {
+            config.mode = mode.0.clone();
+        }
+    }
+    for (interaction, mode, mut bg, mut border) in &mut modes {
+        let active = config.mode == mode.0;
+        bg.0 = if active {
+            GLASS_SELECTED
+        } else if *interaction == Interaction::Hovered {
+            PANEL
+        } else {
+            Color::NONE
+        };
+        border.0 = if active { ACCENT } else { Color::NONE };
+    }
     for (interaction, card) in &cards {
         if *interaction == Interaction::Pressed {
-            config.mode = GameMode::TeamDeathmatch;
             config.map = card.0;
         }
     }
-    if !pending.0
-        && LocalMatchOption::selected(&config)
+    if config.mode.scored()
+        && MapId::PLAYABLE.contains(&config.map)
         && buttons.iter().any(|i| *i == Interaction::Pressed)
     {
         pending.0 = true;
@@ -300,14 +337,24 @@ fn interact(
 
 fn selected_cards(
     config: Res<GameConfig>,
-    mut cards: Query<(&MapCard, &mut BorderColor)>,
-    mut badges: Query<(&MapSelectedBadge, &mut Node)>,
+    time: Res<Time>,
+    mut cards: Query<(&MapCard, &Interaction, &mut BorderColor, &mut Node)>,
+    mut badges: Query<(&MapSelectedBadge, &mut Node), Without<MapCard>>,
 ) {
-    if !config.is_changed() {
-        return;
-    }
-    for (card, mut border) in &mut cards {
-        *border = BorderColor(if card.0 == config.map { ACCENT } else { Color::NONE });
+    let ease = 1. - (-15. * time.delta_secs()).exp();
+    for (card, interaction, mut border, mut node) in &mut cards {
+        let hovered = *interaction != Interaction::None;
+        let color = if card.0 == config.map {
+            ACCENT
+        } else if hovered {
+            WHITE
+        } else {
+            MUTED.with_alpha(0.22)
+        };
+        border.0 = border.0.mix(&color, ease);
+        let offset = if let Val::Px(v) = node.top { v } else { 0. };
+        let to = if hovered { -8. } else { 0. };
+        node.top = Val::Px(offset + (to - offset) * ease);
     }
     for (badge, mut node) in &mut badges {
         node.display = if badge.0 == config.map {
@@ -323,32 +370,42 @@ fn online_buttons(
     session: Res<HubSession>,
     health: Res<HubHealth>,
     mut forms: ResMut<HubForms>,
-    buttons: Query<(&Interaction, &OnlineModeButton), Changed<Interaction>>,
+    config: Res<GameConfig>,
+    buttons: Query<&Interaction, (Changed<Interaction>, With<FindMatch>)>,
 ) {
     let Some(mut client) = client else { return };
-    for (interaction, button) in &buttons {
+    for interaction in &buttons {
         if *interaction != Interaction::Pressed {
             continue;
         }
-        if !session.logged_in() || !health.online || forms.busy {
+        if !config.mode.online() || !session.logged_in() || !health.online || forms.busy {
             continue;
         }
         forms.busy = true;
         forms.error = None;
         forms.version += 1;
-        client.find_match(button.0.clone());
+        client.find_match(config.mode.clone(), config.map);
     }
 }
 fn online_status(
+    config: Res<GameConfig>,
     session: Res<HubSession>,
     health: Res<HubHealth>,
     forms: Res<HubForms>,
     mut status: Query<&mut Text, With<OnlineStatus>>,
-    mut buttons: Query<(&OnlineModeButton, &Children, &mut BackgroundColor)>,
+    mut buttons: Query<(&Interaction, &Children, &mut BackgroundColor, &mut Node), With<FindMatch>>,
     mut labels: Query<&mut TextColor>,
 ) {
-    let ready = session.logged_in() && health.online && !forms.busy;
-    let message = if matches!(*session, HubSession::NoHub) {
+    let ready = config.mode.online() && session.logged_in() && health.online && !forms.busy;
+    let message = if !config.mode.online() {
+        match config.mode {
+            GameMode::ArmsRace => "Advance with each elimination. Melee eliminations set your opponent back one stage.",
+            GameMode::Rescue => "Guard the crew or escort them to the exit. Follow the gold radar marker.",
+            GameMode::Competitive => "Hold or reclaim a site. F6 tactical timeout  •  Hold F8 to surrender.",
+            GameMode::Wingman => "Win five rounds at a single site. Teams switch sides after four rounds.",
+            _ => "Stand inside an uncontested site to establish or reclaim a link.",
+        }.into()
+    } else if matches!(*session, HubSession::NoHub) {
         "Set a hub address to play online".to_string()
     } else if !health.online {
         "HUB OFFLINE".to_string()
@@ -366,8 +423,22 @@ fn online_status(
             **text = message.clone();
         }
     }
-    for (_, children, mut background) in &mut buttons {
-        *background = BackgroundColor(Color::srgba(1., 1., 1., if ready { 0.08 } else { 0.03 }));
+    for (interaction, children, mut background, mut node) in &mut buttons {
+        node.display = if config.mode.online() {
+            Display::Flex
+        } else {
+            Display::None
+        };
+        *background = BackgroundColor(Color::srgba(
+            1.,
+            1.,
+            1.,
+            if ready && *interaction == Interaction::Hovered {
+                0.22
+            } else {
+                0.05
+            },
+        ));
         for child in children.iter() {
             if let Ok(mut color) = labels.get_mut(child) {
                 *color = TextColor(if ready { WHITE } else { MUTED.with_alpha(0.5) });
