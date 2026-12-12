@@ -2,21 +2,23 @@
 
 Open Strike is an open-source tactical FPS built with Rust and Bevy. Play eight modes against bots across Inferno, Mirage, Solstice and Dust 2, or join friends online for Team Deathmatch and Free for All.
 
-![Open Strike home menu overlooking the fountain on Inferno](docs/screenshots/menu.png)
+| Home | Mirage · A courtyard | Inferno · B fountain |
+| :---: | :---: | :---: |
+| [![Home](docs/screenshots/menu.png)](docs/screenshots/menu.png) | [![Mirage · A courtyard](docs/screenshots/mirage-a.png)](docs/screenshots/mirage-a.png) | [![Inferno · B fountain](docs/screenshots/inferno-fountain.png)](docs/screenshots/inferno-fountain.png) |
+| **Map selection** | **Mirage · Market** | **Solstice · Wingman** |
+| [![Map selection](docs/screenshots/maps.png)](docs/screenshots/maps.png) | [![Mirage · Market](docs/screenshots/mirage-mid.png)](docs/screenshots/mirage-mid.png) | [![Solstice · Wingman](docs/screenshots/solstice.png)](docs/screenshots/solstice.png) |
 
-| Inferno · Chapel fountain | Mirage · A courtyard |
-| --- | --- |
-| ![The bell tower, fountain and tiled arch at B](docs/screenshots/inferno-fountain.png) | ![Lanterns and woven rugs above the A courtyard](docs/screenshots/mirage-a.png) |
-| **Mirage · Souk Citron** | **Inferno · Citrus market** |
-| ![The team passing the striped market awning at Mid](docs/screenshots/mirage-mid.png) | ![The piazza and citrus market at A](docs/screenshots/inferno-market.png) |
-| **Inferno · Competitive** | **Solstice · Wingman** |
-| ![A first-person view of the village in a five-a-side round](docs/screenshots/inferno.png) | ![A two-a-side round in the arched courtyard](docs/screenshots/solstice.png) |
+## Videos
 
-[Inferno street map](docs/screenshots/inferno-layout.svg) · [Fountain reflections](docs/screenshots/inferno-water.png) · [Mirage alley](docs/screenshots/mirage-east.png) · [Pottery shop](docs/screenshots/mirage-souk.png) · [Mirage gameplay](docs/screenshots/mirage-world.png)
+| Inferno | Mirage | First and third person |
+| :---: | :---: | :---: |
+| [![Inferno video preview](docs/videos/inferno.gif)](docs/videos/inferno.mp4) | [![Mirage video preview](docs/videos/mirage.gif)](docs/videos/mirage.mp4) | [![First and third person video preview](docs/videos/animation.gif)](docs/videos/animation.mp4) |
+
+[▶ Inferno · 18s](docs/videos/inferno.mp4) · [▶ Mirage · 18s](docs/videos/mirage.mp4) · [▶ Animation comparison · 8s](docs/videos/animation.mp4)
+
+[Street map](docs/screenshots/inferno-layout.svg) · [Fountain reflections](docs/screenshots/inferno-water.png) · [Citrus market](docs/screenshots/inferno-market.png) · [Lantern alley](docs/screenshots/mirage-east.png) · [Pottery shop](docs/screenshots/mirage-souk.png) · [Inferno gameplay](docs/screenshots/inferno.png) · [Mirage gameplay](docs/screenshots/mirage-world.png)
 
 ## Matches
-
-![Match selection with all eight modes and four maps](docs/screenshots/maps.png)
 
 | Mode | Format | Availability |
 | --- | --- | --- |
