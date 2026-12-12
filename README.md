@@ -60,6 +60,48 @@ STRIKE_SERVER_MAP=inferno tools/run-stack.sh --detach
 STRIKE_HUB_URL=http://127.0.0.1:7777 cargo run --locked --bin open-strike
 ```
 
+### How clients connect
+
+The desktop client finds a match through the hub, then exchanges live gameplay data directly with the selected game server. The browser downloads the game from the web server and runs a local match with bots.
+
+```mermaid
+flowchart LR
+    subgraph Online["Online multiplayer"]
+        direction LR
+        C["🖥️ Desktop Client<br/>open-strike"]
+        H["🌐 Matchmaking Hub<br/>strike-hub<br/>HTTP · 7777"]
+        G["🎮 Game Servers<br/>open-strike-server<br/>UDP · 27015+"]
+        DB[("SQLite<br/>Accounts & friends")]
+
+        C ==>|"Player inputs"| G
+        G ==>|"Live game state"| C
+        C -->|"Sign in & find match"| H
+        H -->|"Server address & ticket"| C
+        H --- DB
+        H -.->|"Start match servers"| G
+        G -.->|"Register, heartbeat & verify tickets"| H
+    end
+
+    subgraph Web["Browser play"]
+        direction LR
+        B["🌍 Browser Client<br/>WebAssembly"]
+        W["📦 Web Server<br/>serve-web<br/>HTTP · 8080"]
+        L["Local match<br/>with bots"]
+
+        B -->|"Request game"| W
+        W -->|"HTML, WASM & assets"| B
+        B --> L
+    end
+
+    classDef client fill:#192c3a,stroke:#55dace,color:#ffffff
+    classDef server fill:#352327,stroke:#ff6048,color:#ffffff
+    classDef storage fill:#222936,stroke:#8995ac,color:#ffffff
+
+    class C,B client
+    class H,G,W server
+    class DB,L storage
+```
+
 [Hosting and Docker](tools/README.md#online-play) · [Browser client](tools/README.md#browser-client) · [Development guide](tools/README.md)
 
 ## License and attributions
