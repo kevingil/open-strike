@@ -10,13 +10,11 @@ Open Strike is an open-source tactical FPS built with Rust and Bevy. Play eight 
 
 ## Videos
 
-| [Inferno · Banana with the AK · 8s](docs/videos/inferno-ak.mp4) | [First and third person · 8s](docs/videos/animation.mp4) |
-| :---: | :---: |
-| [![Moving through Banana, firing and reloading the AK](docs/videos/inferno-ak.gif)](docs/videos/inferno-ak.mp4) | [![Paired animation views](docs/videos/animation.gif)](docs/videos/animation.mp4) |
-| **[Inferno tour · 18s](docs/videos/inferno.mp4)** | **[Mirage tour · 18s](docs/videos/mirage.mp4)** |
-| [![Inferno and gameplay](docs/videos/inferno.gif)](docs/videos/inferno.mp4) | [![Mirage and gameplay](docs/videos/mirage.gif)](docs/videos/mirage.mp4) |
+| [Inferno](docs/videos/inferno.mp4) | [AK gameplay](docs/videos/inferno-ak.mp4) | [First and third person](docs/videos/animation.mp4) |
+| :---: | :---: | :---: |
+| [![Inferno tour](docs/videos/inferno.gif)](docs/videos/inferno.mp4) | [![Moving through Banana, firing and reloading the AK](docs/videos/inferno-ak.gif)](docs/videos/inferno-ak.mp4) | [![Paired animation views](docs/videos/animation.gif)](docs/videos/animation.mp4) |
 
-[Street map](docs/screenshots/inferno-layout.svg) · [B fountain](docs/screenshots/inferno-fountain.png) · [Fountain reflections](docs/screenshots/inferno-water.png) · [Citrus market](docs/screenshots/inferno-market.png) · [Lantern alley](docs/screenshots/mirage-east.png) · [Pottery shop](docs/screenshots/mirage-souk.png) · [Inferno gameplay](docs/screenshots/inferno.png) · [Mirage gameplay](docs/screenshots/mirage-world.png)
+[Street map](docs/screenshots/inferno-layout.svg) · [Fountain reflections](docs/screenshots/inferno-water.png) · [Citrus market](docs/screenshots/inferno-market.png) · [Lantern alley](docs/screenshots/mirage-east.png) · [Pottery shop](docs/screenshots/mirage-souk.png) · [Inferno gameplay](docs/screenshots/inferno.png) · [Mirage gameplay](docs/screenshots/mirage-world.png)
 
 ## Matches
 
