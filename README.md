@@ -1,12 +1,12 @@
 # Open Strike
 
-Open Strike is an open-source tactical FPS built with Rust and Bevy. Play eight modes against bots across Inferno, Mirage, Solstice and Dust 2, or queue for casual and ranked Team Deathmatch and Free for All online.
+Open Strike is an open-source tactical FPS built with Rust and Bevy. Play eight modes against bots across Inferno, Mirage, Solstice and Dust 2. Online, queue for ranked 5v5 Competitive or jump into casual Team Deathmatch and Free for All.
 
 | Home | Mirage · A courtyard | Inferno · Banana |
 | :---: | :---: | :---: |
 | [![Home](docs/screenshots/home-inferno.png)](docs/screenshots/home-inferno.png) | [![Mirage · A courtyard](docs/screenshots/mirage-courtyard.png)](docs/screenshots/mirage-courtyard.png) | [![Inferno · Banana](docs/screenshots/inferno-banana-lane.png)](docs/screenshots/inferno-banana-lane.png) |
-| **Map selection** | **Mirage · Market** | **Solstice · Wingman** |
-| [![Map selection](docs/screenshots/map-selection.png)](docs/screenshots/map-selection.png) | [![Mirage · Market](docs/screenshots/mirage-market.png)](docs/screenshots/mirage-market.png) | [![Solstice · Wingman](docs/screenshots/solstice-wingman.png)](docs/screenshots/solstice-wingman.png) |
+| **Competitive · 5v5** | **Mirage · Market** | **Solstice · Wingman** |
+| [![Competitive · 5v5](docs/screenshots/competitive-5v5.png)](docs/screenshots/competitive-5v5.png) | [![Mirage · Market](docs/screenshots/mirage-market.png)](docs/screenshots/mirage-market.png) | [![Solstice · Wingman](docs/screenshots/solstice-wingman.png)](docs/screenshots/solstice-wingman.png) |
 
 ## Videos
 
@@ -20,18 +20,16 @@ Open Strike is an open-source tactical FPS built with Rust and Bevy. Play eight 
 
 | Mode | Format | Availability |
 | --- | --- | --- |
-| Team Deathmatch | Two teams race to the score limit with respawns. | Local and online |
-| Free for All | Each player competes for the highest score. | Local and online |
+| Team Deathmatch | Two teams race to the score limit with respawns. | Local and casual online |
+| Free for All | Each player competes for the highest score. | Local and casual online |
 | Arms Race | Progress through 12 stages. A melee elimination sets the opponent back one stage. | Local |
 | Defusal | Two teams of three contest a timed objective. First to three rounds wins. | Local |
 | Rescue | One team escorts the crew to safety while the other tries to stop them. | Local |
 | Wingman | Two players per side compete at one site. First to five rounds wins. | Local |
 | Casual | Six players per side. First to two rounds wins. | Local |
-| Competitive | Five players per side switch sides after six rounds. First to seven, win by two. | Local |
+| Competitive | Five players per side switch sides after six rounds. First to seven, win by two. | Local and ranked online |
 
 The Warehouse practice range has five targets that relocate on hit, unlimited reserves and a personal streak counter.
-
-**Ranked** matches use human players only. The hub balances teams or finds Free for All opponents using one hidden rating across both modes. Your selected map counts as a preference. Casual games, friend joins and local matches leave your rating unchanged.
 
 ## Loadouts and animation
 
@@ -64,7 +62,9 @@ STRIKE_HUB_URL=http://127.0.0.1:7777 cargo run --locked --bin open-strike
 
 ### Networking
 
-The desktop client finds a match through the hub, then exchanges live gameplay data directly with the selected game server. The browser downloads the game from the web server and runs a local match with bots.
+The desktop client signs in to a remote hub over HTTPS. The hub returns a ticket and the selected game server’s certificate. The client uses that certificate to open a direct QUIC connection to the server. The server simulates movement from player inputs and sends back snapshots so the client can correct its predictions.
+
+The browser downloads the game from the web server and runs a local match with bots.
 
 The local stack runs casual games on UDP 27015 and starts a separate [ranked server](tools/README.md#ranked-matchmaking) on UDP 27016 when a group is ready.
 
@@ -73,14 +73,14 @@ flowchart LR
     subgraph Online["Online multiplayer"]
         direction LR
         C["🖥️ Desktop Client<br/>open-strike"]
-        H["🌐 Matchmaking Hub<br/>strike-hub<br/>HTTP · 7777"]
-        G["🎮 Game Servers<br/>open-strike-server<br/>UDP · 27015+"]
+        H["🌐 Matchmaking Hub<br/>strike-hub<br/>HTTPS · 443<br/>Local HTTP · 7777"]
+        G["🎮 Game Servers<br/>open-strike-server<br/>QUIC · UDP 27015+"]
         DB[("SQLite<br/>Accounts, friends<br/>& ranked history")]
 
         C ==>|"Player inputs"| G
         G ==>|"Live game state"| C
         C -->|"Sign in & find match"| H
-        H -->|"Server address & ticket"| C
+        H -->|"Address, ticket & certificate"| C
         H --- DB
         H -.->|"Start match servers"| G
         G -.->|"Register, heartbeat, verify tickets & report results"| H
@@ -107,6 +107,14 @@ flowchart LR
 ```
 
 [Hosting and Docker](tools/README.md#online-play) · [Browser client](tools/README.md#browser-client) · [Development guide](tools/README.md)
+
+### Skill Based Ranked Match Making
+
+**Competitive is the only ranked mode.** Ten players form two teams of five. The Terrorists (T) carry the bomb to either site and try to plant it. The Counter-Terrorists (CT) defend both sites and can defuse a planted bomb. There are no mid-round respawns. Teams switch sides after six rounds. The first team to reach seven rounds with a two-round lead wins, with overtime if needed.
+
+The hub uses one hidden Elo rating per account. It looks for players of similar skill and gradually widens the search while everyone waits. It always requires ten human players. The most popular map wins the vote, and the hub chooses the team split with the closest average ratings.
+
+Only ranked match results change Elo. Team Deathmatch, Free for All, friend joins and local games never affect it. Recorded Elo is visible only in developer mode. See [rating calculations and server settings](tools/README.md#ranked-matchmaking).
 
 ## License and attributions
 
