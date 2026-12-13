@@ -142,9 +142,9 @@ Missing for a full roster: one short defender shotgun. The other generic slots i
 | Accounts | done | Username, email, argon2 password hash. Login accepts username or email. First account on an empty hub is the administrator. |
 | Sessions | done | Bearer token, 30-day expiry, logout. |
 | Friends and presence | done | Search, request, accept, decline, remove. Presence refreshes while the menu is open. The sidebar can join a friend's match. |
-| Match find and join | partial | Find joins any open server of that mode, or the hub spawns one. The requested map is used only when spawning. An existing server of the same mode is joined even when its map differs. |
+| Match find and join | done | Casual looks for an open server on the selected map. Ranked reserves a dedicated server for a matched group of humans. |
 | Join tickets | done | Short-lived single-use ticket checked by the match server. |
-| Team fill | done | A joining player is placed on the smaller side. |
+| Team fill | done | Casual fills the smaller side. Ranked Team Deathmatch balances team averages before issuing tickets. |
 | Bots | done | Easy, Normal, and Hard change aim and burst length. Local team deathmatch uses five bots. The server defaults to 6 bots and 12 human seats. Bots path on the navigation graph, reload, and respawn through the same systems as players. |
 | Dedicated server snapshots | done | UDP, fixed tick, welcome, snapshots, kill and shot events, disconnect on silence. |
 | Movement authority | partial | The client sends position, velocity, and buttons. The server applies that position when it is finite, the respawn generation matches, and the position length is under 5000. Speed is clamped to 60. |
@@ -155,16 +155,16 @@ Missing for a full roster: one short defender shotgun. The other generic slots i
 | Scoreboard and ping online | partial | Snapshots carry kills and deaths, and the kill strip renders them online. Ping is not measured or shown. There is no full board. |
 | Server browser and manual connect | partial | `GET /v1/servers` lists live servers. The client never shows that list. Connect uses the host and port from find or from a friend's presence. There is no address field. |
 | Player report and mute | todo | No report route and no per-player mute. A ban is an admin action on the hub. |
-| Region and ping-based match find | todo | Find sends the mode only. Servers have no region. The client does not measure ping before it joins. |
+| Region and ping-based match find | todo | Find sends a mode and map. Servers have no region. The client does not measure ping before it joins. |
 | Matchmaking cooldown | todo | Find can be sent again as soon as the last request finishes. No queue penalty. |
 | Server-side hit validation and rewind | partial | The server casts the shot in its own simulation, from the position the client just wrote. There is no rewind to the shooter's earlier tick. |
 | Tick rate and bandwidth limits | partial | Simulation and snapshots run at 64 Hz. A datagram is capped at 60,000 bytes. There is no per-client byte budget. |
 | Career stats in the menu | todo | The hub stores kills, deaths, matches, and wins from the match report. The client never reads them. |
 | Party queue | todo | No lobby, ready check, or invite beyond friends-join. |
-| Skill rating | todo | No rating, rank, or placement matches. |
-| Map vote | todo | No veto. Find does not send the map the player selected. |
+| Skill rating | done | The hub records shared ranked Elo for Team Deathmatch and Free for All. Only the developer overlay shows the stored value. |
+| Map vote | partial | Ranked counts map preferences from queued players. No veto. |
 | 5v5 competitive queue | todo | Default online rooms are deathmatch or team deathmatch, up to 12 players, with bots filling space. |
-| Abandon penalty | todo | Leaving does not change the stored record beyond whatever kills were already reported at match end. |
+| Abandon penalty | partial | Ranked team leavers forfeit. Free for All leavers finish last. No matchmaking cooldown. |
 
 ## Spectating and replay
 
@@ -267,7 +267,7 @@ Each item is one issue. Order inside a phase is the suggested order, because lat
 23. Throw the five grenades: blind, smoke volume, explosive damage, fire patch, decoy sound.
 24. Add the taser and a faster defuse when the kit is carried.
 
-Items 25–29 come before any party queue or skill rating. A ranked result is only worth storing once the hub transport is protected and the server, not the client, decides positions and hits.
+Ranked play is intended for trusted groups while transport and movement authority remain open. Address items 25–29 before opening a public competitive ladder.
 
 25. Serve the hub with TLS. Session tokens currently travel in clear HTTP.
 26. Rate-limit hub register and login.
@@ -275,7 +275,7 @@ Items 25–29 come before any party queue or skill rating. A ranked result is on
 28. Cap how many match processes find will spawn, and keep the per-match seat limit.
 29. Confirm the stored email address, and add a password reset.
 30. Add a party and a 5v5 queue on the hub.
-31. Update a skill rating from the match report, and show the stored record on Home.
+31. Monitor ranked match quality and tune queue expansion as the player pool grows.
 32. Add a map vote, and let find prefer a region and a lower ping.
 33. Let a disconnected player rejoin the same match with a new ticket before the seat is filled.
 34. Show the hub server list, and add a manual host and port connect.

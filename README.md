@@ -1,18 +1,18 @@
 # Open Strike
 
-Open Strike is an open-source tactical FPS built with Rust and Bevy. Play eight modes against bots across Inferno, Mirage, Solstice and Dust 2, or join friends online for Team Deathmatch and Free for All.
+Open Strike is an open-source tactical FPS built with Rust and Bevy. Play eight modes against bots across Inferno, Mirage, Solstice and Dust 2, or queue for casual and ranked Team Deathmatch and Free for All online.
 
 | Home | Mirage · A courtyard | Inferno · Banana |
 | :---: | :---: | :---: |
-| [![Home](docs/screenshots/menu.png)](docs/screenshots/menu.png) | [![Mirage · A courtyard](docs/screenshots/mirage-a.png)](docs/screenshots/mirage-a.png) | [![Inferno · Banana](docs/screenshots/inferno-banana.png)](docs/screenshots/inferno-banana.png) |
+| [![Home](docs/screenshots/home-inferno.png)](docs/screenshots/home-inferno.png) | [![Mirage · A courtyard](docs/screenshots/mirage-courtyard.png)](docs/screenshots/mirage-courtyard.png) | [![Inferno · Banana](docs/screenshots/inferno-banana-lane.png)](docs/screenshots/inferno-banana-lane.png) |
 | **Map selection** | **Mirage · Market** | **Solstice · Wingman** |
-| [![Map selection](docs/screenshots/maps.png)](docs/screenshots/maps.png) | [![Mirage · Market](docs/screenshots/mirage-mid.png)](docs/screenshots/mirage-mid.png) | [![Solstice · Wingman](docs/screenshots/solstice.png)](docs/screenshots/solstice.png) |
+| [![Map selection](docs/screenshots/map-selection.png)](docs/screenshots/map-selection.png) | [![Mirage · Market](docs/screenshots/mirage-market.png)](docs/screenshots/mirage-market.png) | [![Solstice · Wingman](docs/screenshots/solstice-wingman.png)](docs/screenshots/solstice-wingman.png) |
 
 ## Videos
 
 | [Inferno](docs/videos/inferno.mp4) | [AK gameplay](docs/videos/inferno-ak.mp4) | [First and third person](docs/videos/animation.mp4) |
 | :---: | :---: | :---: |
-| [![Inferno tour](docs/videos/inferno.gif)](docs/videos/inferno.mp4) | [![Moving through Banana, firing and reloading the AK](docs/videos/inferno-ak.gif)](docs/videos/inferno-ak.mp4) | [![Paired animation views](docs/videos/animation.gif)](docs/videos/animation.mp4) |
+| [![Inferno tour](docs/videos/inferno-tour.gif)](docs/videos/inferno.mp4) | [![Moving through Banana, firing and reloading the AK](docs/videos/ak-gameplay.gif)](docs/videos/inferno-ak.mp4) | [![Paired animation views](docs/videos/player-perspectives.gif)](docs/videos/animation.mp4) |
 
 [Street map](docs/screenshots/inferno-layout.svg) · [Fountain reflections](docs/screenshots/inferno-water.png) · [Citrus market](docs/screenshots/inferno-market.png) · [Lantern alley](docs/screenshots/mirage-east.png) · [Pottery shop](docs/screenshots/mirage-souk.png) · [Inferno gameplay](docs/screenshots/inferno.png) · [Mirage gameplay](docs/screenshots/mirage-world.png)
 
@@ -30,6 +30,8 @@ Open Strike is an open-source tactical FPS built with Rust and Bevy. Play eight 
 | Competitive | Five players per side switch sides after six rounds. First to seven, win by two. | Local |
 
 The Warehouse practice range has five targets that relocate on hit, unlimited reserves and a personal streak counter.
+
+**Ranked** matches use human players only. The hub balances teams or finds Free for All opponents using one hidden rating across both modes. Your selected map counts as a preference. Casual games, friend joins and local matches leave your rating unchanged.
 
 ## Loadouts and animation
 
@@ -60,9 +62,11 @@ STRIKE_SERVER_MAP=inferno tools/run-stack.sh --detach
 STRIKE_HUB_URL=http://127.0.0.1:7777 cargo run --locked --bin open-strike
 ```
 
-### How clients connect
+### Networking
 
 The desktop client finds a match through the hub, then exchanges live gameplay data directly with the selected game server. The browser downloads the game from the web server and runs a local match with bots.
+
+The local stack runs casual games on UDP 27015 and starts a separate [ranked server](tools/README.md#ranked-matchmaking) on UDP 27016 when a group is ready.
 
 ```mermaid
 flowchart LR
@@ -71,7 +75,7 @@ flowchart LR
         C["🖥️ Desktop Client<br/>open-strike"]
         H["🌐 Matchmaking Hub<br/>strike-hub<br/>HTTP · 7777"]
         G["🎮 Game Servers<br/>open-strike-server<br/>UDP · 27015+"]
-        DB[("SQLite<br/>Accounts & friends")]
+        DB[("SQLite<br/>Accounts, friends<br/>& ranked history")]
 
         C ==>|"Player inputs"| G
         G ==>|"Live game state"| C
@@ -79,7 +83,7 @@ flowchart LR
         H -->|"Server address & ticket"| C
         H --- DB
         H -.->|"Start match servers"| G
-        G -.->|"Register, heartbeat & verify tickets"| H
+        G -.->|"Register, heartbeat, verify tickets & report results"| H
     end
 
     subgraph Web["Browser play"]

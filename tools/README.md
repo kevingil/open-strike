@@ -189,7 +189,7 @@ STRIKE_HUB_URL=http://127.0.0.1:7777 cargo run --locked --bin open-strike
 server. Promote an account with `docker compose exec hub ./strike-hub bootstrap-admin <username>`.
 Start only the hub with `docker compose up hub`.
 
-One machine (hub TCP 7777 and match UDP 27015 in the same process tree), then a
+One machine (hub TCP 7777, casual UDP 27015 and ranked UDP 27016), then a
 host/friend pair:
 
 ```sh
@@ -227,6 +227,25 @@ account after the first registrant:
 ```sh
 STRIKE_HUB_DB=hub.db cargo run --locked -p strike-hub -- bootstrap-admin <username>
 ```
+
+### Ranked matchmaking
+
+Sign in on the desktop, open **Play**, choose Team Deathmatch or Free for All and select **Ranked**. Everyone on a hub shares one rating pool across both modes. The queue groups players by mode and treats the selected map as a vote. The oldest vote breaks a tie.
+
+The hub looks for a full 3v3 or eight-player Free for All first. After 12 seconds it accepts smaller matches down to two humans, always with equal team sizes in Team Deathmatch. The initial maximum spread is 100 Elo. Each player's tolerance grows by 50 every 10 seconds up to 400. The whole group must fit everyone's limit. A player can cancel while searching. The server waits for all players to load before starting the clock. An incomplete lobby expires after 90 seconds without changing ratings.
+
+Each account starts at 1500. For a rating difference between opponent and player, the expected score is `1 / (1 + 10^((opponent - player) / 400))`. The change is `32 × (score - expected)`, with scores of 1 for a win, 0.5 for a draw and 0 for a loss.
+
+- **Team Deathmatch** uses the equal-sized split with the smallest difference in team averages. The team result and the two averages determine each player's change. If a player leaves or times out after play starts, their team forfeits. Only the leaver loses points. The other team shares that amount.
+- **Free for All** compares each player's final kill count with every opponent's and averages the resulting changes. Equal counts tie. Players who leave place below all finishers.
+
+The hub reserves each seat, verifies a single-use ticket and accepts results only from the dedicated server it launched for that match. It writes the entire roster's scores and rating history in one SQLite transaction. The **F3** overlay shows the signed-in account's Elo and ranked match count when both the hub and client use debug builds or opt into `--features dev-tools`. Standard release hubs omit the rating endpoint.
+
+The stack starts one ranked server at a time. For a standalone hub, set `STRIKE_RANKED_BIN` to the server executable or use the existing `STRIKE_SERVER_BIN` for both queues. To host more simultaneous ranked matches, increase `STRIKE_RANKED_SERVERS` and expose that many consecutive UDP ports starting at `STRIKE_RANKED_PORT` (default 27016). Keep them separate from the casual server.
+
+Use trusted groups for now. The hub still uses plain HTTP and the server accepts client-reported movement. The rating system does not address those limits.
+
+The design draws on [Valve's team balance goal](https://blog.counter-strike.net/2012/10/5565/), [Riot's distinction between matchmaking skill and displayed rank](https://playvalorant.com/en-us/news/dev/ask-valorant-rank-rating-edition/) and [wait-based search expansion](https://docs.aws.amazon.com/gameliftservers/latest/flexmatchguide/match-rulesets-components-expansion.html). Open Strike calculates ratings locally. The formula and queue settings are specific to this project.
 
 ### LAN / public hub
 
@@ -292,10 +311,10 @@ After the log reports `MENU_SCENARIO passed`, copy the walkthrough captures:
 
 ```sh
 mkdir -p docs/screenshots
-cp /private/tmp/csrs-menu-home.png docs/screenshots/menu.png
+cp /private/tmp/csrs-menu-home.png docs/screenshots/home-inferno.png
 cp /private/tmp/csrs-menu-inventory.png docs/screenshots/inventory.png
 cp /private/tmp/csrs-menu-loadout.png docs/screenshots/loadout.png
-cp /private/tmp/csrs-menu-play.png docs/screenshots/maps.png
+cp /private/tmp/csrs-menu-play.png docs/screenshots/map-selection.png
 cp /private/tmp/csrs-menu-hud.png docs/screenshots/gameplay-dust2.png
 ```
 
