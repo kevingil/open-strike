@@ -7,8 +7,8 @@ use crate::game::{
     config::{GameConfig, GameMode, MapId, PlayerSettings, WeaponId},
     game::SimulationSet,
     level::level::LoadedGameplayMapConfig,
-    matchplay::{ActorIntent, Combatant, KillNotice, MatchSession, Team},
-    player::player::{spawn_actor, team_skin, ActorKind, ActorSpawn, PlayerEntity},
+    matchplay::{ActorIntent, Combatant, KillNotice, MatchSession, SpawnLayout, Team},
+    player::player::{spawn_actor, team_skin, ActorKind, ActorSpawn, BODY_HEIGHT},
     player::player_model::PlayerModel,
     weapons::{ShotFired, WeaponSelection, WeaponState},
     GameState,
@@ -81,6 +81,8 @@ struct ClientConn {
     name: String,
     account_id: i64,
     team: Team,
+    primary: WeaponId,
+    melee: WeaponId,
     slot: usize,
     last_seen: f64,
     latest: Option<PlayerInput>,
@@ -171,6 +173,13 @@ fn start(
     mut config: ResMut<GameConfig>,
     mut next: ResMut<NextState<GameState>>,
 ) {
+    if !args.mode.online() {
+        error!(
+            "{} is local only. Use --mode dm or --mode tdm.",
+            args.mode.name()
+        );
+        std::process::exit(2);
+    }
     config.mode = args.mode.clone();
     config.map = args.map.clone();
     config.match_settings.time_limit = Some(Duration::from_secs(args.time_limit_secs));
@@ -235,6 +244,7 @@ fn spawn_bots(
     map: Res<LoadedGameplayMapConfig>,
     mut net: ResMut<ServerNet>,
     existing: Query<(), With<BotController>>,
+    spawns: Res<SpawnLayout>,
 ) {
     if !existing.is_empty() {
         return;
@@ -243,14 +253,22 @@ fn spawn_bots(
         return;
     };
     for index in 0..args.bots {
-        let slot = net.next_slot;
-        net.next_slot += 1;
         let team = if index % 2 == 0 {
             Team::Attacker
         } else {
             Team::Defender
         };
-        let placement = placement_for(map, &config.mode, team, slot);
+        let pad = if config.mode.teams() {
+            index / 2
+        } else {
+            index
+        };
+        let Some(&placement) = spawns.for_team(team).get(pad) else {
+            warn!("No more distinct starting pads. Spawned {index} bots.");
+            break;
+        };
+        let slot = net.next_slot;
+        net.next_slot += 1;
         let net_id = net.allocate_net_id();
         let body = spawn_actor(
             &mut commands,
@@ -262,7 +280,7 @@ fn spawn_bots(
                 team,
                 kind: ActorKind::Bot,
                 name: Some(crate::game::matchplay::BOT_NAMES[index % 12].to_string()),
-                placement: Some(placement),
+                placement,
                 melee_weapon: WeaponId::DefaultKnife,
                 primary_weapon: WeaponId::AK47,
                 skin: team_skin(team),
@@ -281,26 +299,6 @@ pub struct NetIdentity(pub u32);
 #[derive(Component)]
 pub struct RemotePlayer {
     pub addr: SocketAddr,
-}
-
-fn placement_for(
-    map: &crate::game::map::MapConfig,
-    mode: &GameMode,
-    team: Team,
-    slot: usize,
-) -> (Vec3, f32) {
-    let candidates: Vec<_> = map
-        .spawn_points
-        .iter()
-        .filter(|s| !mode.teams() || s.team.is_none() || s.team == Some(team))
-        .collect();
-    let point = candidates[slot % candidates.len().max(1)];
-    (
-        map.transform
-            .to_transform()
-            .transform_point(point.position.to_vec3()),
-        point.rotation.to_radians(),
-    )
 }
 
 fn verify_ticket(args: &ServerArgs, ticket: &str) -> Result<(i64, String), String> {
@@ -359,7 +357,7 @@ fn receive(
     args: Res<ServerArgs>,
     time: Res<Time<bevy::time::Real>>,
     mut commands: Commands,
-    mut actors: Query<&mut Combatant>,
+    bots: Query<&Combatant, With<BotController>>,
     models: Query<(Entity, &PlayerModel)>,
 ) {
     let net = &mut *net;
@@ -411,12 +409,26 @@ fn receive(
                         let net_id = net.allocate_net_id();
                         let slot = net.next_slot;
                         net.next_slot += 1;
-                        let counts = team_counts(&actors);
+                        // Include seats accepted earlier in this same tick.
+                        let mut counts = [0; 2];
+                        for team in bots
+                            .iter()
+                            .map(|bot| bot.team)
+                            .chain(net.clients.values().map(|conn| conn.team))
+                        {
+                            counts[team.index()] += 1;
+                        }
                         let team = if counts[0] <= counts[1] {
                             Team::Attacker
                         } else {
                             Team::Defender
                         };
+                        let (primary, melee) = decode::<(ClientMessage, [KitCodes; 2])>(&bytes)
+                            .map(|(_, kits)| kits[team.index()])
+                            .unwrap_or_else(|| {
+                                KitCodes::new(WeaponId::AK47, WeaponId::DefaultKnife)
+                            })
+                            .resolve(team);
                         let name = if display.is_empty() { name } else { display };
                         info!("{name} joined from {addr} (net {net_id}, slot {slot})");
                         net.push_event(NetEvent::Joined { name: name.clone() });
@@ -428,6 +440,8 @@ fn receive(
                                 name,
                                 account_id,
                                 team,
+                                primary,
+                                melee,
                                 slot,
                                 last_seen: now,
                                 latest: None,
@@ -442,11 +456,27 @@ fn receive(
                     }
                 }
             }
-            ClientMessage::Input(input) => {
+            ClientMessage::Input(mut input) => {
+                if !input.position.is_finite()
+                    || input.position.length() >= 5000.0
+                    || !input.velocity.is_finite()
+                    || !input.yaw.is_finite()
+                    || !input.pitch.is_finite()
+                    || !input.movement.is_finite()
+                    || !input.height.is_finite()
+                {
+                    continue;
+                }
                 if let Some(conn) = net.clients.get_mut(&addr) {
                     conn.last_seen = now;
-                    if input.seq.wrapping_sub(conn.last_seq) < u32::MAX / 2 || conn.latest.is_none()
-                    {
+                    if (1..u32::MAX / 2).contains(&input.seq.wrapping_sub(conn.last_seq)) {
+                        // Several packets may arrive in one tick. Preserve a
+                        // pending reload, but never replay it across respawns.
+                        if let Some(previous) = &conn.latest {
+                            if previous.respawn_ack == input.respawn_ack {
+                                input.reload |= previous.reload;
+                            }
+                        }
                         conn.last_seq = input.seq;
                         conn.latest = Some(input);
                     }
@@ -454,6 +484,9 @@ fn receive(
             }
             ClientMessage::Ping => {
                 if let Some(conn) = net.clients.get_mut(&addr) {
+                    // Paused and loading clients keep their seat without playing
+                    // back the last held input on every simulation tick.
+                    conn.latest = None;
                     conn.last_seen = now;
                 }
             }
@@ -480,15 +513,6 @@ fn receive(
             net.push_event(NetEvent::Left { name: conn.name });
         }
     }
-    let _ = &mut actors;
-}
-
-fn team_counts(actors: &Query<&mut Combatant>) -> [usize; 2] {
-    let mut counts = [0; 2];
-    for actor in actors.iter() {
-        counts[actor.team.index()] += 1;
-    }
-    counts
 }
 
 fn despawn_remote(
@@ -515,22 +539,47 @@ fn spawn_pending_remotes(
     settings: Res<PlayerSettings>,
     config: Res<GameConfig>,
     map: Res<LoadedGameplayMapConfig>,
+    spawns: Res<SpawnLayout>,
+    actors: Query<(&Combatant, &Transform, &FpsControllerInput)>,
 ) {
     let Some(map) = map.config.as_ref() else {
         return;
     };
-    let pending: Vec<SocketAddr> = net
+    let mut pending: Vec<SocketAddr> = net
         .clients
         .iter()
         .filter(|(_, c)| c.entity.is_none() || !c.welcomed)
         .map(|(a, _)| *a)
         .collect();
+    if pending.is_empty() {
+        return;
+    }
+    pending.sort_unstable_by_key(|addr| net.clients[addr].slot);
+    let standing = Vec3::Y * (BODY_HEIGHT * 0.5 + 0.03);
+    let mut occupied: Vec<_> = actors
+        .iter()
+        .filter(|(actor, ..)| actor.alive())
+        .map(|(_, transform, _)| transform.translation)
+        .collect();
     for addr in pending {
         let Some(conn) = net.clients.get_mut(&addr) else {
             continue;
         };
-        let placement = placement_for(map, &config.mode, conn.team, conn.slot);
-        if conn.entity.is_none() {
+        let placement = if let Some(entity) = conn.entity {
+            // Repeated Join must not move the player back to its original pad.
+            let Ok((_, transform, input)) = actors.get(entity) else {
+                continue;
+            };
+            (transform.translation - standing, input.yaw)
+        } else {
+            let pads = spawns.for_team(conn.team);
+            let Some(placement) = (0..pads.len())
+                .map(|i| pads[(i + conn.slot) % pads.len()])
+                .find(|(feet, _)| occupied.iter().all(|p| p.distance(*feet + standing) >= 1.5))
+            else {
+                continue;
+            };
+            occupied.push(placement.0 + standing);
             let body = spawn_actor(
                 &mut commands,
                 &assets,
@@ -541,9 +590,9 @@ fn spawn_pending_remotes(
                     team: conn.team,
                     kind: ActorKind::Remote,
                     name: Some(conn.name.clone()),
-                    placement: Some(placement),
-                    melee_weapon: WeaponId::DefaultKnife,
-                    primary_weapon: WeaponId::AK47,
+                    placement,
+                    melee_weapon: conn.melee,
+                    primary_weapon: conn.primary,
                     skin: team_skin(conn.team),
                     map,
                     cosmetic: false,
@@ -553,7 +602,8 @@ fn spawn_pending_remotes(
                 .entity(body)
                 .insert((NetIdentity(conn.net_id), RemotePlayer { addr }));
             conn.entity = Some(body);
-        }
+            placement
+        };
         let welcome = ServerMessage::Welcome {
             net_id: conn.net_id,
             slot: conn.slot as u8,
@@ -566,15 +616,17 @@ fn spawn_pending_remotes(
             score_limit: args.score_limit,
         };
         conn.welcomed = true;
-        let _ = net.socket.send_to(&encode(&welcome), addr);
+        let bytes = encode(&(welcome, KitCodes::new(conn.primary, conn.melee)));
+        let _ = net.socket.send_to(&bytes, addr);
     }
 }
 
 fn apply_remote_inputs(
-    net: Res<ServerNet>,
+    mut net: ResMut<ServerNet>,
     mut remotes: Query<(
         &RemotePlayer,
-        &mut Combatant,
+        &Combatant,
+        &WeaponState,
         &mut Transform,
         &mut Velocity,
         &mut FpsControllerInput,
@@ -582,19 +634,30 @@ fn apply_remote_inputs(
         &mut ActorIntent,
     )>,
 ) {
-    for (remote, actor, mut transform, mut velocity, mut input, mut controller, mut intent) in
-        &mut remotes
+    for (
+        remote,
+        actor,
+        weapon,
+        mut transform,
+        mut velocity,
+        mut input,
+        mut controller,
+        mut intent,
+    ) in &mut remotes
     {
         let Some(latest) = net
             .clients
-            .get(&remote.addr)
-            .and_then(|c| c.latest.as_ref())
+            .get_mut(&remote.addr)
+            .and_then(|c| c.latest.as_mut())
+            .filter(|latest| actor.alive() && latest.respawn_ack == actor.respawn_seq)
         else {
+            *intent = ActorIntent::default();
+            input.movement = Vec3::ZERO;
+            input.jump = false;
+            input.sprint = false;
+            velocity.linvel = Vec3::ZERO;
             continue;
         };
-        if !actor.alive() {
-            continue;
-        }
         input.yaw = latest.yaw;
         input.pitch = latest.pitch.clamp(-1.52, 1.52);
         input.movement = latest.movement.clamp_length_max(1.0);
@@ -602,21 +665,21 @@ fn apply_remote_inputs(
         input.sprint = latest.sprint;
         input.jump = latest.jump;
         intent.fire = latest.fire;
-        intent.reload |= latest.reload;
-        if let Some(code) = latest.select {
-            intent.selection = Some(WeaponSelection::Select(weapon_from_code(code)));
-        } else if latest.select_previous {
-            intent.selection = Some(WeaponSelection::Previous);
-        }
-        let finite = latest.position.is_finite() && latest.velocity.is_finite();
-        if finite && latest.respawn_ack == actor.respawn_seq && latest.position.length() < 5000.0 {
-            transform.translation = latest.position;
-            velocity.linvel = latest.velocity.clamp_length_max(60.0);
-            controller.height = latest
-                .height
-                .clamp(controller.crouch_height, controller.upright_height);
-        }
-        let _ = &actor;
+        intent.reload |= std::mem::take(&mut latest.reload);
+        let previous = std::mem::take(&mut latest.select_previous);
+        intent.selection = match latest.select {
+            Some(code) => [weapon.gun, weapon.melee_weapon]
+                .into_iter()
+                .find(|id| id.code() == code && *id != weapon.active)
+                .map(WeaponSelection::Select),
+            None if previous => Some(WeaponSelection::Previous),
+            None => None,
+        };
+        transform.translation = latest.position;
+        velocity.linvel = latest.velocity.clamp_length_max(60.0);
+        controller.height = latest
+            .height
+            .clamp(controller.crouch_height, controller.upright_height);
     }
 }
 
@@ -752,7 +815,7 @@ fn finished(
     args: Res<ServerArgs>,
     session: Res<MatchSession>,
     mut net: ResMut<ServerNet>,
-    actors: Query<(&Combatant, Option<&RemotePlayer>)>,
+    actors: Query<(Entity, &Combatant, &RemotePlayer)>,
 ) {
     let now = time.elapsed_secs_f64();
     let started = *net.finished_at.get_or_insert(now);
@@ -768,16 +831,15 @@ fn finished(
         net.reported = true;
         info!("match finished: {}", session.result);
         if let Some(hub) = &args.hub {
-            let top = actors.iter().map(|(a, _)| a.kills).max().unwrap_or(0);
             let results: Vec<serde_json::Value> = actors
                 .iter()
-                .filter_map(|(actor, remote)| {
-                    let addr = remote?.addr;
+                .filter_map(|(entity, actor, remote)| {
+                    let addr = remote.addr;
                     let conn = net.clients.get(&addr)?;
                     (conn.account_id != 0).then(|| {
                         serde_json::json!({
                             "account_id": conn.account_id, "kills": actor.kills, "deaths": actor.deaths,
-                            "won": actor.kills == top && top > 0,
+                            "won": session.won(entity, actor.team),
                         })
                     })
                 })
@@ -817,5 +879,4 @@ pub fn run() {
         .add_plugins(ScheduleRunnerPlugin::run_loop(Duration::from_millis(2)))
         .add_plugins(crate::game::game::ServerPlugin)
         .run();
-    let _ = PlayerEntity;
 }

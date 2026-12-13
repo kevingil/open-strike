@@ -38,7 +38,7 @@ services:
       - --mode
       - tdm
       - --map
-      - dust2
+      - ${STRIKE_SERVER_MAP:-dust2}
       - --bots
       - "6"
     depends_on:

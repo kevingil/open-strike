@@ -10,10 +10,16 @@ use serde::{Deserialize, Serialize};
 pub struct MapConfig {
     #[serde(default)]
     pub navigation_bounds: Option<(Vec3Config, Vec3Config)>,
+    /// Sample the actor's full support footprint on narrow treads and slopes.
+    #[serde(default)]
+    pub navigation_stairs: bool,
     #[serde(default)]
     pub navigation: Vec<crate::game::bots::NavNode>,
     #[serde(default)]
     pub patrol_destinations: Vec<usize>,
+    /// Authored navigation indices in radar order [B, A]. Single-site rounds use B.
+    #[serde(default)]
+    pub objective_destinations: Option<[usize; 2]>,
     #[serde(default)]
     pub callouts: Vec<MapCallout>,
     /// Display name of the map

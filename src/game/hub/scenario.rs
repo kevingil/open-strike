@@ -122,6 +122,7 @@ fn on_events(
 
 #[allow(clippy::too_many_arguments)]
 fn drive(
+    config: Res<crate::game::GameConfig>,
     mut commands: Commands,
     time: Res<Time<bevy::time::Real>>,
     client: Option<ResMut<HubClient>>,
@@ -247,7 +248,7 @@ fn drive(
                         if !forms.busy {
                             forms.busy = true;
                             forms.version += 1;
-                            client.find_match(scenario.mode.clone());
+                            client.find_match(scenario.mode.clone(), config.map);
                         }
                     }
                     Role::Friend => {

@@ -1,0 +1,263 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1620" height="1500" viewBox="0 0 1080 1000" font-family="Arial, sans-serif">
+<title>Inferno street guide · Open Strike</title>
+<desc>Plan of the streets and rooms with named callouts. The fountain at B is in the north and the piazza at A is in the southeast. Mint dots show starting positions. Small objects and cover are omitted.</desc>
+<defs>
+<pattern id="grid" width="50" height="50" patternUnits="userSpaceOnUse">
+<path d="M0 50V0H50" fill="none" stroke="#1b2a38" stroke-width="1.25"/>
+</pattern>
+</defs>
+<rect width="1080" height="1000" fill="#0a1420"/>
+<rect x="24" y="24" width="1032" height="952" rx="4" fill="url(#grid)" stroke="#304256"/>
+<path d="M43 69V43H69M1011 43H1037V69M43 931V957H69M1011 957H1037V931" fill="none" stroke="#7692a4" stroke-width="2"/>
+<g transform="translate(72 95)">
+<path d="M0 -15h10l-6 16h-10zM15 -15h10l-6 16H9z" fill="#ff8066"/>
+<text x="38" fill="#71eee1" font-size="15" font-weight="bold" letter-spacing="3.5">OPEN STRIKE</text>
+<text y="67" fill="#fff5e6" font-size="61" font-weight="900" letter-spacing="-1">INFERNO</text>
+<text y="101" fill="#aec3d3" font-size="16" letter-spacing="3.5">STREET GUIDE</text>
+<path d="M0 128H218" stroke="#41566a"/>
+<g font-size="17" font-weight="bold" fill="#fff5e6">
+<rect y="157" width="22" height="15" fill="#47647c" stroke="#a0bbcf" stroke-width="2"/>
+<text x="40" y="171">Streets and rooms</text>
+<circle cx="11" cy="208" r="6" fill="#71eee1"/>
+<text x="40" y="214">Spawn points</text>
+<circle cx="5" cy="249" r="7" fill="#ff8066"/>
+<circle cx="21" cy="249" r="7" fill="#ffc752"/>
+<text x="40" y="255">Round objectives</text>
+</g>
+<g transform="translate(0 334)" fill="#b7cbd8" font-size="14" font-weight="bold">
+<path d="M0 0H100M0 -6V6M50 -3V3M100 -6V6" stroke="#b7cbd8" stroke-width="2"/>
+<text x="112" y="5">10 m</text>
+<path d="M209 -24l-10 27 10-6 10 6Z" fill="#fff5e6"/>
+<text x="209" y="22" text-anchor="middle">N</text>
+</g></g>
+<path d="M424 142H604V296H424Z M507 55H595V155H507Z M584 73H645V114H584Z M593 105H695V176H593Z M651 163H722V229H651Z M558 214H798V253H558Z M557 282H606V369H557Z M503 354H625V415H503Z M606 393H641V415H606Z M732 181H894V237H732Z M778 221H919V340H778Z M887 285H947V434H887Z M747 222H783V448H747Z M750 393H925V466H750Z M779 440H816V556H779Z M890 451H958V538H890Z M916 512H974V584H916Z M681 533H927V587H681Z M868 567H920V771H868Z M695 575H738V766H695Z M792 640H886V765H792Z M687 755H934V814H687Z M917 675H964V877H917Z M845 795H950V900H845Z M658 835H821V870H658Z M791 803H822V864H791Z M654 716H690V937H654Z M592 879H683V937H592Z M591 677H625V850H591Z M607 778H668V840H607Z M470 899H622V943H470Z M468 810H510V933H468Z M337 873H499V909H337Z M430 495H479V705H430Z M412 498H489V542H412Z M430 642H624V706H430Z M595 668H718V706H595Z M448 687H490V801H448Z M334 783H621V837H334Z M326 709H433V767H326Z M327 731H368V919H327Z M364 845H387V900H364Z M304 601H458V642H304Z M247 623H352V700H247Z M247 676H294V868H247Z M211 741H281V882H211Z M203 792H357V850H203Z M154 661H192V772H154Z M162 661H263V699H162Z M70 626H134V810H70Z M70 738H178V774H70Z M99 799H225V839H99Z M156 826H239V882H156Z M503 415L552 415L479 495L430 495Z" stroke="#a0bbcf" stroke-width="5" fill="none" stroke-linejoin="round"/>
+<path d="M424 142H604V296H424Z M507 55H595V155H507Z M584 73H645V114H584Z M593 105H695V176H593Z M651 163H722V229H651Z M558 214H798V253H558Z M557 282H606V369H557Z M503 354H625V415H503Z M606 393H641V415H606Z M732 181H894V237H732Z M778 221H919V340H778Z M887 285H947V434H887Z M747 222H783V448H747Z M750 393H925V466H750Z M779 440H816V556H779Z M890 451H958V538H890Z M916 512H974V584H916Z M681 533H927V587H681Z M868 567H920V771H868Z M695 575H738V766H695Z M792 640H886V765H792Z M687 755H934V814H687Z M917 675H964V877H917Z M845 795H950V900H845Z M658 835H821V870H658Z M791 803H822V864H791Z M654 716H690V937H654Z M592 879H683V937H592Z M591 677H625V850H591Z M607 778H668V840H607Z M470 899H622V943H470Z M468 810H510V933H468Z M337 873H499V909H337Z M430 495H479V705H430Z M412 498H489V542H412Z M430 642H624V706H430Z M595 668H718V706H595Z M448 687H490V801H448Z M334 783H621V837H334Z M326 709H433V767H326Z M327 731H368V919H327Z M364 845H387V900H364Z M304 601H458V642H304Z M247 623H352V700H247Z M247 676H294V868H247Z M211 741H281V882H211Z M203 792H357V850H203Z M154 661H192V772H154Z M162 661H263V699H162Z M70 626H134V810H70Z M70 738H178V774H70Z M99 799H225V839H99Z M156 826H239V882H156Z M503 415L552 415L479 495L430 495Z" fill="#405d75"/>
+<circle cx="110" cy="730" r="5.5" fill="#71eee1" stroke="#0a1420" stroke-width="2"/>
+<circle cx="920" cy="360" r="5.5" fill="#71eee1" stroke="#0a1420" stroke-width="2"/>
+<circle cx="90" cy="690" r="5.5" fill="#71eee1" stroke="#0a1420" stroke-width="2"/>
+<circle cx="900" cy="320" r="5.5" fill="#71eee1" stroke="#0a1420" stroke-width="2"/>
+<circle cx="120" cy="760" r="5.5" fill="#71eee1" stroke="#0a1420" stroke-width="2"/>
+<circle cx="920" cy="400" r="5.5" fill="#71eee1" stroke="#0a1420" stroke-width="2"/>
+<circle cx="100" cy="790" r="5.5" fill="#71eee1" stroke="#0a1420" stroke-width="2"/>
+<circle cx="910" cy="290" r="5.5" fill="#71eee1" stroke="#0a1420" stroke-width="2"/>
+<path d="M490 450L390 450" stroke="#bbd3e1" stroke-width="1.5"/>
+<circle cx="490" cy="450" r="3" fill="#fff5e6" stroke="#0a1420"/>
+<path d="M670 810L717 742" stroke="#bbd3e1" stroke-width="1.5"/>
+<circle cx="670" cy="810" r="3" fill="#fff5e6" stroke="#0a1420"/>
+<path d="M797 500L731 499" stroke="#bbd3e1" stroke-width="1.5"/>
+<circle cx="797" cy="500" r="3" fill="#fff5e6" stroke="#0a1420"/>
+<path d="M440 160L380 157" stroke="#bbd3e1" stroke-width="1.5"/>
+<circle cx="440" cy="160" r="3" fill="#fff5e6" stroke="#0a1420"/>
+<path d="M450 260L378 253" stroke="#bbd3e1" stroke-width="1.5"/>
+<circle cx="450" cy="260" r="3" fill="#fff5e6" stroke="#0a1420"/>
+<path d="M490 280L404 321" stroke="#bbd3e1" stroke-width="1.5"/>
+<circle cx="490" cy="280" r="3" fill="#fff5e6" stroke="#0a1420"/>
+<path d="M520 380L457 375" stroke="#bbd3e1" stroke-width="1.5"/>
+<circle cx="520" cy="380" r="3" fill="#fff5e6" stroke="#0a1420"/>
+<path d="M590 390L626 445" stroke="#bbd3e1" stroke-width="1.5"/>
+<circle cx="590" cy="390" r="3" fill="#fff5e6" stroke="#0a1420"/>
+<path d="M430 520L362 520" stroke="#bbd3e1" stroke-width="1.5"/>
+<circle cx="430" cy="520" r="3" fill="#fff5e6" stroke="#0a1420"/>
+<path d="M480 520L543 520" stroke="#bbd3e1" stroke-width="1.5"/>
+<circle cx="480" cy="520" r="3" fill="#fff5e6" stroke="#0a1420"/>
+<path d="M910 360L993 407" stroke="#bbd3e1" stroke-width="1.5"/>
+<circle cx="910" cy="360" r="3" fill="#fff5e6" stroke="#0a1420"/>
+<path d="M765 330L677 324" stroke="#bbd3e1" stroke-width="1.5"/>
+<circle cx="765" cy="330" r="3" fill="#fff5e6" stroke="#0a1420"/>
+<path d="M950 550L1009 549" stroke="#bbd3e1" stroke-width="1.5"/>
+<circle cx="950" cy="550" r="3" fill="#fff5e6" stroke="#0a1420"/>
+<path d="M940 710L998 711" stroke="#bbd3e1" stroke-width="1.5"/>
+<circle cx="940" cy="710" r="3" fill="#fff5e6" stroke="#0a1420"/>
+<path d="M930 840L996 840" stroke="#bbd3e1" stroke-width="1.5"/>
+<circle cx="930" cy="840" r="3" fill="#fff5e6" stroke="#0a1420"/>
+<path d="M870 860L911 933" stroke="#bbd3e1" stroke-width="1.5"/>
+<circle cx="870" cy="860" r="3" fill="#fff5e6" stroke="#0a1420"/>
+<path d="M810 820L855 837" stroke="#bbd3e1" stroke-width="1.5"/>
+<circle cx="810" cy="820" r="3" fill="#fff5e6" stroke="#0a1420"/>
+<path d="M740 850L750 907" stroke="#bbd3e1" stroke-width="1.5"/>
+<circle cx="740" cy="850" r="3" fill="#fff5e6" stroke="#0a1420"/>
+<path d="M610 810L562 747" stroke="#bbd3e1" stroke-width="1.5"/>
+<circle cx="610" cy="810" r="3" fill="#fff5e6" stroke="#0a1420"/>
+<path d="M450 670L358 670" stroke="#bbd3e1" stroke-width="1.5"/>
+<circle cx="450" cy="670" r="3" fill="#fff5e6" stroke="#0a1420"/>
+<path d="M550 660L551 607" stroke="#bbd3e1" stroke-width="1.5"/>
+<circle cx="550" cy="660" r="3" fill="#fff5e6" stroke="#0a1420"/>
+<path d="M420 800L417 769" stroke="#bbd3e1" stroke-width="1.5"/>
+<circle cx="420" cy="800" r="3" fill="#fff5e6" stroke="#0a1420"/>
+<path d="M350 820L328 790" stroke="#bbd3e1" stroke-width="1.5"/>
+<circle cx="350" cy="820" r="3" fill="#fff5e6" stroke="#0a1420"/>
+<path d="M490 850L550 870" stroke="#bbd3e1" stroke-width="1.5"/>
+<circle cx="490" cy="850" r="3" fill="#fff5e6" stroke="#0a1420"/>
+<path d="M490 920L413 937" stroke="#bbd3e1" stroke-width="1.5"/>
+<circle cx="490" cy="920" r="3" fill="#fff5e6" stroke="#0a1420"/>
+<path d="M170 710L184 629" stroke="#bbd3e1" stroke-width="1.5"/>
+<circle cx="170" cy="710" r="3" fill="#fff5e6" stroke="#0a1420"/>
+<path d="M250 800L223 730" stroke="#bbd3e1" stroke-width="1.5"/>
+<circle cx="250" cy="800" r="3" fill="#fff5e6" stroke="#0a1420"/>
+<path d="M160 820L120 867" stroke="#bbd3e1" stroke-width="1.5"/>
+<circle cx="160" cy="820" r="3" fill="#fff5e6" stroke="#0a1420"/>
+<path d="M110 710L109 594" stroke="#bbd3e1" stroke-width="1.5"/>
+<circle cx="110" cy="710" r="3" fill="#fff5e6" stroke="#0a1420"/>
+<g transform="translate(520 240)" text-anchor="middle" font-weight="bold">
+<circle r="31" stroke="#ffc752" stroke-width="2" fill="#0a1420"/>
+<circle r="26" fill="#ffc752"/>
+<text y="11" font-size="31" fill="#0a1420">B</text>
+<text y="-40" font-size="17" fill="#fff5e6">Fountain</text>
+</g>
+<g transform="translate(840 710)" text-anchor="middle" font-weight="bold">
+<circle r="31" stroke="#ff8066" stroke-width="2" fill="#0a1420"/>
+<circle r="26" fill="#ff8066"/>
+<text y="11" font-size="31" fill="#0a1420">A</text>
+<text y="50" font-size="17" fill="#fff5e6">Piazza</text>
+</g>
+<g transform="translate(390 455)" text-anchor="middle" font-size="16" font-weight="bold" stroke-linejoin="round">
+<text aria-hidden="true" stroke="#0a1420" stroke-width="4">Banana</text>
+<text fill="#fff5e6">Banana</text></g>
+<g transform="translate(717 747)" text-anchor="middle" font-size="16" font-weight="bold" stroke-linejoin="round">
+<text aria-hidden="true" stroke="#0a1420" stroke-width="4">Apartments</text>
+<text fill="#fff5e6">Apartments</text></g>
+<g transform="translate(580 685)" text-anchor="middle" font-size="16" font-weight="bold" stroke-linejoin="round">
+<text aria-hidden="true" stroke="#0a1420" stroke-width="4">Mid</text>
+<text fill="#fff5e6">Mid</text></g>
+<g transform="translate(731 504)" text-anchor="middle" font-size="16" font-weight="bold" stroke-linejoin="round">
+<text aria-hidden="true" stroke="#0a1420" stroke-width="4">Arch</text>
+<text fill="#fff5e6">Arch</text></g>
+<g transform="translate(640 145)" text-anchor="middle" font-size="16" font-weight="bold" stroke-linejoin="round">
+<text aria-hidden="true" stroke="#0a1420" stroke-width="4">Church</text>
+<text fill="#fff5e6">Church</text></g>
+<g transform="translate(540 95)" text-anchor="middle" font-size="16" font-weight="bold" stroke-linejoin="round">
+<text aria-hidden="true" stroke="#0a1420" stroke-width="4">Ruins</text>
+<text fill="#fff5e6">Ruins</text></g>
+<g transform="translate(540 175)" text-anchor="middle" font-size="16" font-weight="bold" stroke-linejoin="round">
+<text aria-hidden="true" stroke="#0a1420" stroke-width="4">Coffins</text>
+<text fill="#fff5e6">Coffins</text></g>
+<g transform="translate(380 162)" text-anchor="middle" font-size="16" font-weight="bold" stroke-linejoin="round">
+<text aria-hidden="true" stroke="#0a1420" stroke-width="4">Dark</text>
+<text fill="#fff5e6">Dark</text></g>
+<g transform="translate(378 258)" text-anchor="middle" font-size="16" font-weight="bold" stroke-linejoin="round">
+<text aria-hidden="true" stroke="#0a1420" stroke-width="4">Triple</text>
+<text fill="#fff5e6">Triple</text></g>
+<g transform="translate(404 326)" text-anchor="middle" font-size="16" font-weight="bold" stroke-linejoin="round">
+<text aria-hidden="true" stroke="#0a1420" stroke-width="4">Second Orange</text>
+<text fill="#fff5e6">Second Orange</text></g>
+<g transform="translate(660 240)" text-anchor="middle" font-size="16" font-weight="bold" stroke-linejoin="round">
+<text aria-hidden="true" stroke="#0a1420" stroke-width="4">Flowers</text>
+<text fill="#fff5e6">Flowers</text></g>
+<g transform="translate(457 380)" text-anchor="middle" font-size="16" font-weight="bold" stroke-linejoin="round">
+<text aria-hidden="true" stroke="#0a1420" stroke-width="4">Car</text>
+<text fill="#fff5e6">Car</text></g>
+<g transform="translate(626 450)" text-anchor="middle" font-size="16" font-weight="bold" stroke-linejoin="round">
+<text aria-hidden="true" stroke="#0a1420" stroke-width="4">Sandbags</text>
+<text fill="#fff5e6">Sandbags</text></g>
+<g transform="translate(362 525)" text-anchor="middle" font-size="16" font-weight="bold" stroke-linejoin="round">
+<text aria-hidden="true" stroke="#0a1420" stroke-width="4">Logs</text>
+<text fill="#fff5e6">Logs</text></g>
+<g transform="translate(543 525)" text-anchor="middle" font-size="16" font-weight="bold" stroke-linejoin="round">
+<text aria-hidden="true" stroke="#0a1420" stroke-width="4">Broom</text>
+<text fill="#fff5e6">Broom</text></g>
+<g transform="translate(760 215)" text-anchor="middle" font-size="16" font-weight="bold" stroke-linejoin="round">
+<text aria-hidden="true" stroke="#0a1420" stroke-width="4">CT</text>
+<text fill="#fff5e6">CT</text></g>
+<g transform="translate(870 215)" text-anchor="middle" font-size="16" font-weight="bold" stroke-linejoin="round">
+<text aria-hidden="true" stroke="#0a1420" stroke-width="4">Truck</text>
+<text fill="#fff5e6">Truck</text></g>
+<g transform="translate(810 275)" text-anchor="middle" font-size="16" font-weight="bold" stroke-linejoin="round">
+<text aria-hidden="true" stroke="#0a1420" stroke-width="4">Well</text>
+<text fill="#fff5e6">Well</text></g>
+<g transform="translate(840 325)" text-anchor="middle" font-size="16" font-weight="bold" stroke-linejoin="round">
+<text aria-hidden="true" stroke="#0a1420" stroke-width="4">Terrace</text>
+<text fill="#fff5e6">Terrace</text></g>
+<g transform="translate(993 412)" text-anchor="middle" font-size="16" font-weight="bold" stroke-linejoin="round">
+<text aria-hidden="true" stroke="#0a1420" stroke-width="4">CT Spawn</text>
+<text fill="#71eee1">CT Spawn</text></g>
+<g transform="translate(677 329)" text-anchor="middle" font-size="16" font-weight="bold" stroke-linejoin="round">
+<text aria-hidden="true" stroke="#0a1420" stroke-width="4">Speedway</text>
+<text fill="#fff5e6">Speedway</text></g>
+<g transform="translate(920 495)" text-anchor="middle" font-size="16" font-weight="bold" stroke-linejoin="round">
+<text aria-hidden="true" stroke="#0a1420" stroke-width="4">Wine</text>
+<text fill="#fff5e6">Wine</text></g>
+<g transform="translate(1009 554)" text-anchor="middle" font-size="16" font-weight="bold" stroke-linejoin="round">
+<text aria-hidden="true" stroke="#0a1420" stroke-width="4">Library</text>
+<text fill="#fff5e6">Library</text></g>
+<g transform="translate(790 565)" text-anchor="middle" font-size="16" font-weight="bold" stroke-linejoin="round">
+<text aria-hidden="true" stroke="#0a1420" stroke-width="4">Long</text>
+<text fill="#fff5e6">Long</text></g>
+<g transform="translate(700 560)" text-anchor="middle" font-size="16" font-weight="bold" stroke-linejoin="round">
+<text aria-hidden="true" stroke="#0a1420" stroke-width="4">Cubby</text>
+<text fill="#fff5e6">Cubby</text></g>
+<g transform="translate(890 625)" text-anchor="middle" font-size="16" font-weight="bold" stroke-linejoin="round">
+<text aria-hidden="true" stroke="#0a1420" stroke-width="4">Moto</text>
+<text fill="#fff5e6">Moto</text></g>
+<g transform="translate(710 685)" text-anchor="middle" font-size="16" font-weight="bold" stroke-linejoin="round">
+<text aria-hidden="true" stroke="#0a1420" stroke-width="4">Top Mid</text>
+<text fill="#fff5e6">Top Mid</text></g>
+<g transform="translate(780 785)" text-anchor="middle" font-size="16" font-weight="bold" stroke-linejoin="round">
+<text aria-hidden="true" stroke="#0a1420" stroke-width="4">Short</text>
+<text fill="#fff5e6">Short</text></g>
+<g transform="translate(998 716)" text-anchor="middle" font-size="16" font-weight="bold" stroke-linejoin="round">
+<text aria-hidden="true" stroke="#0a1420" stroke-width="4">Graveyard</text>
+<text fill="#fff5e6">Graveyard</text></g>
+<g transform="translate(996 845)" text-anchor="middle" font-size="16" font-weight="bold" stroke-linejoin="round">
+<text aria-hidden="true" stroke="#0a1420" stroke-width="4">Pit</text>
+<text fill="#fff5e6">Pit</text></g>
+<g transform="translate(911 938)" text-anchor="middle" font-size="16" font-weight="bold" stroke-linejoin="round">
+<text aria-hidden="true" stroke="#0a1420" stroke-width="4">Mini Pit</text>
+<text fill="#fff5e6">Mini Pit</text></g>
+<g transform="translate(855 842)" text-anchor="middle" font-size="16" font-weight="bold" stroke-linejoin="round">
+<text aria-hidden="true" stroke="#0a1420" stroke-width="4">Balcony</text>
+<text fill="#fff5e6">Balcony</text></g>
+<g transform="translate(750 912)" text-anchor="middle" font-size="16" font-weight="bold" stroke-linejoin="round">
+<text aria-hidden="true" stroke="#0a1420" stroke-width="4">Hall</text>
+<text fill="#fff5e6">Hall</text></g>
+<g transform="translate(650 915)" text-anchor="middle" font-size="16" font-weight="bold" stroke-linejoin="round">
+<text aria-hidden="true" stroke="#0a1420" stroke-width="4">Stairs</text>
+<text fill="#fff5e6">Stairs</text></g>
+<g transform="translate(562 752)" text-anchor="middle" font-size="16" font-weight="bold" stroke-linejoin="round">
+<text aria-hidden="true" stroke="#0a1420" stroke-width="4">Window</text>
+<text fill="#fff5e6">Window</text></g>
+<g transform="translate(358 675)" text-anchor="middle" font-size="16" font-weight="bold" stroke-linejoin="round">
+<text aria-hidden="true" stroke="#0a1420" stroke-width="4">Lower Mid</text>
+<text fill="#fff5e6">Lower Mid</text></g>
+<g transform="translate(551 612)" text-anchor="middle" font-size="16" font-weight="bold" stroke-linejoin="round">
+<text aria-hidden="true" stroke="#0a1420" stroke-width="4">Bench</text>
+<text fill="#fff5e6">Bench</text></g>
+<g transform="translate(470 745)" text-anchor="middle" font-size="16" font-weight="bold" stroke-linejoin="round">
+<text aria-hidden="true" stroke="#0a1420" stroke-width="4">Mexico</text>
+<text fill="#fff5e6">Mexico</text></g>
+<g transform="translate(540 815)" text-anchor="middle" font-size="16" font-weight="bold" stroke-linejoin="round">
+<text aria-hidden="true" stroke="#0a1420" stroke-width="4">2nd Mid</text>
+<text fill="#fff5e6">2nd Mid</text></g>
+<g transform="translate(390 745)" text-anchor="middle" font-size="16" font-weight="bold" stroke-linejoin="round">
+<text aria-hidden="true" stroke="#0a1420" stroke-width="4">Kitchen</text>
+<text fill="#fff5e6">Kitchen</text></g>
+<g transform="translate(417 774)" text-anchor="middle" font-size="16" font-weight="bold" stroke-linejoin="round">
+<text aria-hidden="true" stroke="#0a1420" stroke-width="4">T Balcony</text>
+<text fill="#fff5e6">T Balcony</text></g>
+<g transform="translate(328 795)" text-anchor="middle" font-size="16" font-weight="bold" stroke-linejoin="round">
+<text aria-hidden="true" stroke="#0a1420" stroke-width="4">Bridge</text>
+<text fill="#fff5e6">Bridge</text></g>
+<g transform="translate(350 885)" text-anchor="middle" font-size="16" font-weight="bold" stroke-linejoin="round">
+<text aria-hidden="true" stroke="#0a1420" stroke-width="4">T Apps</text>
+<text fill="#fff5e6">T Apps</text></g>
+<g transform="translate(550 875)" text-anchor="middle" font-size="16" font-weight="bold" stroke-linejoin="round">
+<text aria-hidden="true" stroke="#0a1420" stroke-width="4">Doors</text>
+<text fill="#fff5e6">Doors</text></g>
+<g transform="translate(413 942)" text-anchor="middle" font-size="16" font-weight="bold" stroke-linejoin="round">
+<text aria-hidden="true" stroke="#0a1420" stroke-width="4">Squeaky</text>
+<text fill="#fff5e6">Squeaky</text></g>
+<g transform="translate(390 625)" text-anchor="middle" font-size="16" font-weight="bold" stroke-linejoin="round">
+<text aria-hidden="true" stroke="#0a1420" stroke-width="4">T Ramp</text>
+<text fill="#fff5e6">T Ramp</text></g>
+<g transform="translate(184 634)" text-anchor="middle" font-size="16" font-weight="bold" stroke-linejoin="round">
+<text aria-hidden="true" stroke="#0a1420" stroke-width="4">Trash</text>
+<text fill="#fff5e6">Trash</text></g>
+<g transform="translate(223 735)" text-anchor="middle" font-size="16" font-weight="bold" stroke-linejoin="round">
+<text aria-hidden="true" stroke="#0a1420" stroke-width="4">Market</text>
+<text fill="#fff5e6">Market</text></g>
+<g transform="translate(120 872)" text-anchor="middle" font-size="16" font-weight="bold" stroke-linejoin="round">
+<text aria-hidden="true" stroke="#0a1420" stroke-width="4">Radio</text>
+<text fill="#fff5e6">Radio</text></g>
+<g transform="translate(109 599)" text-anchor="middle" font-size="16" font-weight="bold" stroke-linejoin="round">
+<text aria-hidden="true" stroke="#0a1420" stroke-width="4">T Spawn</text>
+<text fill="#71eee1">T Spawn</text></g>
+</svg>

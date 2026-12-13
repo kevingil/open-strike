@@ -4,10 +4,16 @@ use bevy::{
     prelude::*,
     render::view::screenshot::{save_to_disk, Screenshot},
 };
+mod poses;
 pub struct DebugPlugin;
 impl Plugin for DebugPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Startup, configure);
+        app.add_systems(Startup, configure)
+            .add_systems(Update, telemetry);
+        poses::install(app);
+        if std::env::var_os("CSRS_PREVIEW_GUN").is_some() {
+            app.add_systems(Update, preview_item.run_if(in_state(GameState::Playing)));
+        }
         if std::env::var_os("CSRS_WEAPON_CAPTURE").is_some() {
             app.add_systems(
                 Update,
@@ -159,13 +165,37 @@ fn capture(
     }
 }
 
+fn preview_item(
+    role: Res<crate::game::net::NetRole>,
+    mut players: Query<
+        &mut crate::game::weapons::WeaponState,
+        Added<crate::game::player::player::LocalPlayer>,
+    >,
+) {
+    use crate::game::{config::WeaponId, weapons::WeaponState};
+    if role.online() || players.is_empty() {
+        return;
+    }
+    let Some(id) = std::env::var("CSRS_PREVIEW_GUN")
+        .ok()
+        .and_then(|key| WeaponId::from_key(&key))
+        .filter(|id| !id.is_knife())
+    else {
+        return;
+    };
+    for mut state in &mut players {
+        *state = WeaponState::armed(id, state.melee_weapon);
+    }
+}
 fn observer(
+    crew: Query<&Transform, With<crate::game::matchplay::rounds::crew::Crew>>,
     mut cameras: Query<
-        &mut Transform,
+        (&mut Transform, &mut Projection),
         (
             With<bevy_fps_controller::controller::RenderPlayer>,
             Without<bevy::render::view::RenderLayers>,
             Without<crate::game::player::player::LocalPlayer>,
+            Without<crate::game::matchplay::rounds::crew::Crew>,
         ),
     >,
     actors: Query<&Transform, With<crate::game::player::player::LocalPlayer>>,
@@ -173,9 +203,64 @@ fn observer(
     let Ok(body) = actors.single() else {
         return;
     };
-    for mut camera in &mut cameras {
-        *camera = Transform::from_translation(body.translation + Vec3::new(3.0, 1.3, -3.0))
-            .looking_at(body.translation + Vec3::Y * 0.25, Vec3::Y);
+    let view =
+        match (std::env::var("CSRS_OBSERVER").as_deref(), crew.single()) {
+            (Ok("mirage-souk"), _) => Transform::from_xyz(-44., -2.5, -9.)
+                .looking_at(Vec3::new(-44., -2., -16.46), Vec3::Y),
+            (Ok("mirage-court"), _) => Transform::from_xyz(-48., -2.55, -0.5)
+                .looking_at(Vec3::new(-44., -1.8, 6.9), Vec3::Y),
+            (Ok("mirage-east"), _) => {
+                Transform::from_xyz(8.2, -2.75, 3.2).looking_at(Vec3::new(6.9, -1.9, -5.7), Vec3::Y)
+            }
+            (Ok("mirage-mid"), _) => {
+                Transform::from_xyz(4., -2.5, 12.5).looking_at(Vec3::new(2.1, -2.1, 6.), Vec3::Y)
+            }
+            (Ok("mirage-card"), _) => Transform::from_xyz(-11.7, -2.8, 55.5)
+                .looking_at(Vec3::new(-9.3, -1.55, 45.), Vec3::Y),
+            (Ok("mirage-a"), _) => Transform::from_xyz(-11.7, -2.8, 55.5)
+                .looking_at(Vec3::new(-7.4, -1.9, 45.), Vec3::Y),
+            (Ok("mirage-b"), _) => Transform::from_xyz(-52.2, -2.2, -7.1)
+                .looking_at(Vec3::new(-43., -1.1, -5.), Vec3::Y),
+            (Ok("front"), _) => {
+                Transform::from_translation(body.translation + Vec3::new(0.35, 0.53, -1.25))
+                    .looking_at(body.translation + Vec3::new(0., 0.45, 0.), Vec3::Y)
+            }
+            (Ok("side"), _) => {
+                Transform::from_translation(body.translation + Vec3::new(0.94, 0.58, 0.))
+                    .looking_at(body.translation + Vec3::new(0., 0.51, 0.), Vec3::Y)
+            }
+            (Ok("fountain"), _) => {
+                Transform::from_xyz(2., 1.68, -22.4).looking_at(Vec3::new(-3., 3.6, -32.), Vec3::Y)
+            }
+            (Ok("market"), _) => {
+                Transform::from_xyz(35.45, 1.7, 24.7).looking_at(Vec3::new(32., 2.6, 14.), Vec3::Y)
+            }
+            (Ok("cafe"), _) => Transform::from_xyz(-39.9, 1.55, 18.35)
+                .looking_at(Vec3::new(-40., 1.45, 15.24), Vec3::Y),
+            (Ok("apartments"), _) => {
+                Transform::from_xyz(16.3, 1.55, 32.7).looking_at(Vec3::new(15., 1.5, 26.4), Vec3::Y)
+            }
+            (Ok("arcade"), _) => Transform::from_xyz(-7.21, 1.55, -32.7)
+                .looking_at(Vec3::new(-7.26, 1.4, -34.6), Vec3::Y),
+            (Ok("banana"), _) => {
+                Transform::from_xyz(-5.9, 1.64, 0.1).looking_at(Vec3::new(3.7, 2.3, -11.), Vec3::Y)
+            }
+            (Ok("water"), _) => Transform::from_xyz(-1.8, 1.66, -25.37)
+                .looking_at(Vec3::new(-1.8, 1.27, -27.3), Vec3::Y),
+            (Ok("crew"), Ok(subject)) => Transform::from_translation(
+                subject.translation + subject.rotation * Vec3::new(1.3, 1.4, 2.1),
+            )
+            .looking_at(subject.translation + Vec3::Y * 0.82, Vec3::Y),
+            _ => Transform::from_translation(body.translation + Vec3::new(3.0, 1.3, -3.0))
+                .looking_at(body.translation + Vec3::Y * 0.25, Vec3::Y),
+        };
+    for (mut camera, mut projection) in &mut cameras {
+        *camera = view;
+        if std::env::var("CSRS_OBSERVER").as_deref() == Ok("mirage-card") {
+            if let Projection::Perspective(lens) = &mut *projection {
+                lens.fov = 75_f32.to_radians();
+            }
+        }
     }
 }
 fn demo(
@@ -228,10 +313,16 @@ fn configure(
     if let Ok(map) = std::env::var("CSRS_MAP") {
         if let Some(map) = crate::game::config::MapId::from_key(&map) {
             config.map = map;
-            if map == crate::game::config::MapId::Warehouse {
-                config.mode = crate::game::config::GameMode::Freemode;
-            }
         }
+    }
+    if let Ok(mode) = std::env::var("CSRS_MODE") {
+        if let Some(mode) = crate::game::config::GameMode::from_key(&mode) {
+            config.mode = mode;
+        }
+    }
+    if config.map == crate::game::config::MapId::Warehouse || !config.mode.scored() {
+        config.map = crate::game::config::MapId::Warehouse;
+        config.mode = crate::game::config::GameMode::Freemode;
     }
     if let Ok(seconds) = std::env::var("CSRS_MATCH_SECONDS") {
         config.match_settings.time_limit = seconds
@@ -504,4 +595,63 @@ fn capture_kills(
     commands
         .spawn(Screenshot::primary_window())
         .observe(save_to_disk(capture));
+}
+
+#[derive(Component)]
+struct Telemetry;
+
+fn telemetry(
+    mut commands: Commands,
+    keys: Res<ButtonInput<KeyCode>>,
+    time: Res<Time<Real>>,
+    state: Res<State<GameState>>,
+    config: Res<crate::game::GameConfig>,
+    nav: Res<crate::game::bots::navigation::Navigation>,
+    actors: Query<&crate::game::matchplay::Combatant>,
+    mut overlay: Query<(Entity, &mut Text), With<Telemetry>>,
+    mut frames: Local<Vec<f32>>,
+    mut visible: Local<bool>,
+) {
+    if keys.just_pressed(KeyCode::F3)
+        || (time.is_added() && crate::game::dev_flag("CSRS_TELEMETRY"))
+    {
+        *visible = !*visible;
+        frames.clear();
+        if !*visible {
+            for (entity, _) in &overlay {
+                commands.entity(entity).despawn();
+            }
+        } else {
+            commands.spawn((
+                Telemetry,
+                crate::game::ui::menu::style::label("Collecting frame timings…", 14., Color::WHITE),
+                GlobalZIndex(1100),
+                bevy::ui::FocusPolicy::Pass,
+                Node {
+                    position_type: PositionType::Absolute,
+                    top: Val::Px(76.),
+                    right: Val::Px(68.),
+                    padding: UiRect::all(Val::Px(12.)),
+                    ..default()
+                },
+                BackgroundColor(crate::game::ui::menu::style::INK),
+            ));
+        }
+    }
+    if !*visible {
+        return;
+    }
+    frames.push(time.delta_secs() * 1000.);
+    if frames.len() < 30 {
+        return;
+    }
+    if let Some(summary) = crate::game::probe::summarize_frame_times(&frames) {
+        for (_, mut text) in &mut overlay {
+            **text = format!(
+                "{:?}   /   {}   /   {}\n{:.0} FPS    {:.1} ms    p95 {:.1} ms\n{} actors    {} navigation nodes",
+                state.get(), config.map.name(), config.mode.name(), 1000. / summary.avg_ms.max(0.01),
+                summary.avg_ms, summary.p95_ms, actors.iter().count(), nav.positions.len());
+        }
+    }
+    frames.clear();
 }

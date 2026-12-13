@@ -1,12 +1,11 @@
 //! Animated contour-map material for the map picker's primary action.
-use super::play_tab::StartGameButton;
 use bevy::{
     prelude::*,
     reflect::TypePath,
     render::render_resource::{AsBindGroup, ShaderRef},
 };
 
-pub(super) const LABEL_COLOR: Color = Color::srgb(0.57, 1.0, 0.12);
+pub(super) const LABEL_COLOR: Color = super::style::INK;
 
 #[derive(AsBindGroup, Asset, TypePath, Debug, Clone, Default)]
 pub(super) struct StartButtonMaterial {
@@ -29,7 +28,7 @@ pub(super) fn animate(
             &MaterialNode<StartButtonMaterial>,
             &mut BoxShadow,
         ),
-        With<StartGameButton>,
+        With<Button>,
     >,
     mut materials: ResMut<Assets<StartButtonMaterial>>,
 ) {
@@ -42,7 +41,7 @@ pub(super) fn animate(
             material.animation.y += (hover - material.animation.y) * ease;
             material.animation.z += (pressed - material.animation.z) * ease;
             for layer in &mut shadow.0 {
-                layer.color = LABEL_COLOR.with_alpha(material.animation.y * 0.30);
+                layer.color = super::style::ACCENT.with_alpha(material.animation.y * 0.36);
             }
         }
     }

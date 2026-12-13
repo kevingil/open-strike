@@ -4,6 +4,35 @@ Build instructions, committed assets, audio workflows, and native diagnostics fo
 
 Run all commands below from the repository root. Generated art and default audio are included.
 
+## Districts and visual tools
+
+Run `python3 tools/build_districts.py` with NumPy and Pillow installed to regenerate the two original district meshes, embedded materials and map configs. After baking Inferno, run `python3 tools/draw_village.py` for the street guide and `blender --background --factory-startup --python-exit-code 1 --python tools/bake_inferno_probe.py` for the HDR courtyard reflections. Render the picker cards with `blender --background --factory-startup --python tools/render_district_cards.py` (Blender 4.2). On macOS, `swift tools/brand.swift` regenerates the original menu lettering and icons.
+
+Native debug builds include the inspector and capture tools. Press F3 for the performance overlay, or set `CSRS_TELEMETRY=1` to show it from startup. Use `CSRS_DEBUG=1` for the scene controls. Release builds require explicit `--features dev-tools` for these overrides. The independent web performance probe remains available to the browser client.
+
+For a local preview set `CSRS_AUTOSTART=1`, `CSRS_MAP=inferno`, `mirage`, `dust2` or `solstice`, and `CSRS_MODE=tdm`, `dm`, `arms`, `defusal`, `rescue`, `wingman`, `casual` or `competitive`. Set `CSRS_MAP=warehouse` for practice. The old `cinder` argument resolves to `inferno`. The original network map number (3) is unchanged.
+
+`tools/village_plan.py` supplies the walkable streets, spawns and named positions. `tools/inferno.py` adds buildings, signs, the hen mesh and the four-note chime. `tools/district_materials.py` generates tiling color and normal maps. Keep the first two navigation entries in B (Fountain), A (Piazza) order for the round and radar systems. Keep the café board aligned with the interaction plane in `src/game/level/village.rs`. With Inferno running locally, set `CSRS_OBSERVER=fountain`, `market`, `cafe`, `apartments`, `banana`, `water` or `arcade` for fixed views. Add `CSRS_HIDE_HUD=1` to hide the HUD and objective markers for scenery captures.
+
+### Mirage
+
+Run `python3 tools/mirage_details.py` from the repo root with NumPy and Pillow. This generates the shopfronts, lanterns, textiles and planters in `assets/maps/de_mirage/details.glb`. The decorations share the map's origin. The menu rotates them around A Site to match the existing preview. Only the original map supplies collision. Run `blender --background --factory-startup --python-exit-code 1 --python tools/bake_inferno_probe.py -- mirage` after changing the scene to refresh the sky and reflection maps.
+
+For native captures set `CSRS_MAP=mirage CSRS_AUTOSTART=1 CSRS_HIDE_HUD=1` and choose `CSRS_OBSERVER=mirage-a`, `mirage-b`, `mirage-mid`, `mirage-souk`, `mirage-court` or `mirage-east`. The card view uses `CSRS_OBSERVER=mirage-card CSRS_WIDTH=360 CSRS_HEIGHT=640`. Save the capture as `assets/generated/menu/mirage-card.png` and refresh `card_bytes` in `assets/generated/menu/mirage-manifest.json`. Navigation entries 0 and 1 correspond to A and B. The config maps these to B then A for objectives.
+
+### Animation review
+
+For local pose inspection, add `CSRS_PREVIEW_GUN=dual_berettas` or another catalog key to a practice launch. Use `CSRS_OBSERVER=side` or `front` for third-person views. This option has no effect in online sessions.
+
+Capture the full catalog in local practice with the following commands. Each run writes 372 PNGs and exits when the writes finish. Choose separate directories to preserve both perspectives. The sequence captures draw, idle, action, movement, crouch and jump for every model. It adds three reload samples and a return pose for each gun.
+
+```sh
+CSRS_MAP=warehouse CSRS_AUTOSTART=1 CSRS_HIDE_HUD=1 CSRS_WIDTH=960 CSRS_HEIGHT=540 CSRS_POSE_SHEET=/tmp/strike-first cargo run --locked --bin open-strike
+CSRS_MAP=warehouse CSRS_AUTOSTART=1 CSRS_HIDE_HUD=1 CSRS_WIDTH=960 CSRS_HEIGHT=540 CSRS_POSE_SHEET=/tmp/strike-side CSRS_OBSERVER=side cargo run --locked --bin open-strike
+```
+
+The village takes visual cues from [Valve’s walkthrough](https://www.counter-strike.net/inferno) and [the gallery](https://counterstrike.fandom.com/wiki/Inferno/Gallery). The original kiosk, village street signs, hidden screen and framed picture reinterpret details documented in [the map history](https://en.wikipedia.org/wiki/Inferno_(Counter-Strike)) and [this Easter egg survey](https://cs.money/blog/games/hidden-easter-eggs-in-cs2-maps-you-might-have-missed/). No reference geometry, pictures or audio are bundled.
+
 ## Run the game
 
 ```sh
@@ -54,7 +83,7 @@ Install `wasm-bindgen-cli` 0.2.106 so it matches `Cargo.lock`. `.cargo/config.to
 
 `--no-default-features` turns off `dynamic_bevy`. SQLite (`rusqlite` / bundled `libsqlite3-sys`) and hub HTTP (`ureq` / rustls) are target dependencies of the native build only, so they are not compiled for `wasm32-unknown-unknown`. The page keeps settings in memory for the session. IndexedDB, OPFS, or sqlite-wasm can replace that later. Hub calls fail immediately with a transport error.
 
-The page skips the menu and loads a local team deathmatch on the default map. World meshes are the spawn rifles (AK and M4) plus the knives, not the rest of the catalog. The match still fetches the map, the character rigs, and the viewmodels level validation already requires. Menu code that runs at startup still requests inventory icons and map cards.
+The page skips the menu and loads a local team deathmatch on the default map. The browser preloads world meshes for the Arms Race roster and selectable knives. The match still fetches the map, the character rigs, and the viewmodels level validation already requires. Menu code that runs at startup still requests inventory icons and map cards.
 
 While a match is running, the page exposes `window.__openStrike` with `state`, `loadMs` (navigation to the first playing frame, from `performance.now()`), `avgMs`, `p95Ms` (60 playing frames after 15 warmup frames), `backend`, `device`, `bytes`, and `resourceCount`. `bytes` is the sum of `decodedBodySize` from `performance.getEntriesByType('resource')`. The page raises that buffer to 4096 entries before the wasm loads. To sample input, set `window.__openStrikeInputAt = performance.now()` and dispatch Space to the canvas. The client writes `inputToFrameEndMs` for the frame that observes the key. That is CPU time through the end of the frame, not a photon measurement. Set `OPEN_STRIKE_FRAME_STATS=1` to log the same frame summary from a native run.
 
@@ -75,7 +104,7 @@ Run from the repository so `assets/` resolves. Generated GLBs are included under
 - `src/game/level/level.rs` owns map loading, required asset validation, collision readiness and recoverable loading errors. Pause preserves the session. Menu/restart removes session entities.
 - `src/game/player/input.rs` and `src/game/bots/` produce per-actor controller/weapon intents. Movement, Rapier, combat and match rules run in an explicit 60 Hz order.
 - `src/game/matchplay/` owns health, armor, teams, deaths, score, spawn protection and respawn. `src/game/weapons/` owns accepted shots, cadence, ammo, reload, hit queries and presentation events.
-- `src/game/player/animation.rs` binds named per-skin clips and layers a rifle upper-body pose over locomotion. Cosmetic meshes follow logical bodies; damage zones belong to the logical actors. First-person arms/weapon use a separate camera and render layer.
+- `src/game/player/animation.rs` binds per-skin clips and blends upper-body actions independently of lower-body locomotion. The Rescue crew uses the same skeleton with full-body movement and no equipment. Cosmetic meshes follow logical bodies; damage zones belong to the logical actors. First-person arms/weapon use a separate camera and render layer.
 - `src/game/ui/` reads state for the HUD. Radar derives from map navigation and authored callouts. Sound and visual effects consume accepted gameplay actions.
 - Human networking is v2: add stable network IDs, remote intent validation, authoritative snapshots and prediction/reconciliation at these boundaries. Current Bevy entity IDs and local events are not a network protocol.
 
@@ -244,7 +273,7 @@ CSRS_AUTOSTART=1 CSRS_LIFECYCLE=1 CSRS_CAPTURE=/tmp/lifecycle.png CSRS_EXIT_AFTE
 
 `CSRS_DEMO` supplies a short fire/reload/move/crouch/jump sequence through the normal intent path. `CSRS_LIFECYCLE` checks pause preservation, menu cleanup, Warehouse practice, timer completion and restart. `CSRS_CAPTURE` uses Bevy's native screenshot path, opens a 1280×720 diagnostic window, reports frame-time samples, and exits after the requested duration. It does not change the normal fullscreen menu.
 
-`CSRS_BOT_PLAYER=1` lets the normal bot controller drive the local actor for a full-match walkthrough. `CSRS_MATCH_SECONDS` and `CSRS_SCORE_LIMIT` shorten that walkthrough. `CSRS_INVALID_ASSET=1` deliberately requests a missing required asset; `CSRS_FAILURE_RECOVERY=1` replaces that diagnostic reference and retries. `CSRS_DEBUG=1` enables the inherited scene inspection tools. Observer cameras, when enabled for asset inspection, are development diagnostics only.
+`CSRS_BOT_PLAYER=1` lets the normal bot controller drive the local actor for a full-match walkthrough. `CSRS_MATCH_SECONDS` and `CSRS_SCORE_LIMIT` shorten that walkthrough. `CSRS_INVALID_ASSET=1` deliberately requests a missing required asset; `CSRS_FAILURE_RECOVERY=1` replaces that diagnostic reference and retries. `CSRS_DEBUG=1` enables scene inspection, animation selection and color grading. Set `CSRS_OBSERVER=1` for a third-person preview or `CSRS_OBSERVER=crew` to follow the rescue objective. Both hide the first-person overlay.
 
 ### Capture the README walkthrough
 
@@ -278,9 +307,9 @@ set one of `CSRS_CAPTURE_INVENTORY=1`, `CSRS_CAPTURE_LOADOUT=1`, or
 
 ## Menu assets and diagnostics
 
-The menu loads `generated/menu/dust2.glb`, a committed A-site scene with no navigation or collision dependency. The complete gameplay map loads only when starting a match. Both character rigs and first-person arms are still eagerly requested at startup; background size is not total menu residency.
+The native menu opens on Inferno. Inferno and Solstice share their scene meshes with gameplay. Dust 2 and Mirage use separate previews under `generated/menu/`. Navigation and collision load when a match starts. Both character rigs and first-person arms load at startup.
 
-The committed scene is the standalone GLB next to the editable `assets/menu/dust2.blend`, with the portrait card and rifle icon under `assets/generated/`. It is an explicitly bounded A-site area, with the measured floor anchor and textures capped at 1024 pixels. The rifle icon is an orthographic side view. The four-second `menu_hold_rifle` clip is in the character assets and preserves gameplay channels and meshes. The UI bundles [Roboto Condensed from Google Fonts](https://github.com/google/fonts/tree/main/ofl/robotocondensed); its license is in `assets/fonts/OFL.txt`.
+The Dust 2 preview is the standalone GLB next to the editable `assets/menu/dust2.blend`, with the portrait card and rifle icon under `assets/generated/`. It is an explicitly bounded A-site area, with the measured floor anchor and textures capped at 1024 pixels. The rifle icon is an orthographic side view. The four-second `menu_hold_rifle` clip is in the character assets and preserves gameplay channels and meshes. The UI bundles [Roboto Condensed from Google Fonts](https://github.com/google/fonts/tree/main/ofl/robotocondensed); its license is in `assets/fonts/OFL.txt`.
 
 ```sh
 RUST_LOG=info CSRS_MENU_SCENARIO=1 CSRS_CAPTURE=/tmp/menu.png CSRS_EXIT_AFTER=65 cargo run --locked --bin open-strike

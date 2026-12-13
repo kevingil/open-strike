@@ -18,7 +18,9 @@ fn init_window(mut window_query: Query<&mut Window, With<PrimaryWindow>>) {
         window.title = "Open Strike".into();
         window.resolution = WindowResolution::new(1920., 1080.);
         window.mode = WindowMode::BorderlessFullscreen(MonitorSelection::Current);
+        #[cfg(any(debug_assertions, feature = "dev-tools"))]
         if (std::env::var_os("CSRS_CAPTURE").is_some()
+            || std::env::var_os("CSRS_POSE_SHEET").is_some()
             || std::env::var_os("CSRS_WINDOWED").is_some())
             && std::env::var_os("CSRS_FULLSCREEN").is_none()
         {
@@ -43,6 +45,7 @@ fn init_window(mut window_query: Query<&mut Window, With<PrimaryWindow>>) {
                 window.position = bevy::window::WindowPosition::At(IVec2::new(x, y));
             }
         }
+        #[cfg(any(debug_assertions, feature = "dev-tools"))]
         if let Ok(title) = std::env::var("CSRS_WINDOW_TITLE") {
             if !title.is_empty() {
                 window.title = title;

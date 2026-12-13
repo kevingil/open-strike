@@ -35,16 +35,14 @@ pub fn load_gltf(
     }
 }
 /// World meshes fetched before the first match. The browser build keeps the
-/// rifles both teams spawn with and the knives the loadout can select. The rest
+/// Arms Race roster (including both starting rifles) and the knives the loadout can select. The rest
 /// of the catalog stays on disk until a later download step.
 pub fn startup_world_weapons(reduced: bool) -> Vec<WeaponId> {
     if reduced {
-        vec![
-            WeaponId::AK47,
-            WeaponId::M4a4,
-            WeaponId::DefaultKnife,
-            WeaponId::ReferenceKnife,
-        ]
+        crate::game::matchplay::ARMS_RACE
+            .into_iter()
+            .chain([WeaponId::DefaultKnife, WeaponId::ReferenceKnife])
+            .collect()
     } else {
         WeaponId::ALL.to_vec()
     }
@@ -86,7 +84,7 @@ pub fn load_assets(
             load("generated/knife_pose_defender.glb"),
         ],
         arms: [
-            load(if std::env::var_os("CSRS_INVALID_ASSET").is_some() {
+            load(if crate::game::dev_flag("CSRS_INVALID_ASSET") {
                 "generated/intentionally_missing.glb"
             } else {
                 "generated/ak_view_soldier.glb"

@@ -15,6 +15,7 @@ pub struct Navigation {
     pub edges: Vec<Vec<usize>>,
     pub destinations: Vec<usize>,
     pub patrol: Vec<usize>,
+    pub objectives: Option<[usize; 2]>,
 }
 impl Navigation {
     pub fn nearest(&self, point: Vec3) -> Option<usize> {
@@ -111,6 +112,7 @@ impl Ord for Visit {
 }
 
 pub fn build(map: &MapConfig, physics: &RapierContext) -> Navigation {
+    const STEP_HEIGHT: f32 = 0.48;
     let Some((min, max)) = map.navigation_bounds else {
         return Navigation::default();
     };
@@ -123,6 +125,7 @@ pub fn build(map: &MapConfig, physics: &RapierContext) -> Navigation {
     let mut graph = Navigation::default();
     let mut cells: HashMap<(i32, i32), Vec<usize>> = HashMap::new();
     let clearance = Collider::cylinder(BODY_HEIGHT * 0.5 - 0.06, BODY_RADIUS + 0.015);
+    let footprint = Collider::cylinder(0.05, BODY_RADIUS + 0.015);
     let filter = QueryFilter::default().exclude_sensors();
     for x in 0..=width {
         for z in 0..=depth {
@@ -143,10 +146,29 @@ pub fn build(map: &MapConfig, physics: &RapierContext) -> Navigation {
                 ) else {
                     break;
                 };
-                let floor = hit.point;
+                let mut floor = hit.point;
                 top = floor.y - 0.12;
                 if hit.normal.y < 0.7 {
                     continue;
+                }
+                // A center ray can land on a lower tread while the cylinder
+                // already rests on the next one. Find that support within the
+                // controller's step allowance, then check headroom as usual.
+                if map.navigation_stairs {
+                    if let Some((_, support)) = physics.cast_shape(
+                        floor + Vec3::Y * (STEP_HEIGHT + 0.05),
+                        Quat::IDENTITY,
+                        -Vec3::Y,
+                        &footprint,
+                        ShapeCastOptions::with_max_time_of_impact(STEP_HEIGHT),
+                        filter,
+                    ) {
+                        if support.time_of_impact > 0.0
+                            && support.details.is_some_and(|hit| hit.normal1.y > 0.7)
+                        {
+                            floor.y += STEP_HEIGHT - support.time_of_impact;
+                        }
+                    }
                 }
                 let center = floor + Vec3::Y * (BODY_HEIGHT * 0.5 + 0.03);
                 let mut blocked = false;
@@ -177,7 +199,7 @@ pub fn build(map: &MapConfig, physics: &RapierContext) -> Navigation {
                     for &to in neighbors {
                         let start = graph.positions[from];
                         let end = graph.positions[to];
-                        if (start.y - end.y).abs() > 0.48 {
+                        if (start.y - end.y).abs() > STEP_HEIGHT {
                             continue;
                         }
                         // Lift by step allowance for horizontal clearance; ground continuity comes from adjacent supports.
@@ -208,6 +230,11 @@ pub fn build(map: &MapConfig, physics: &RapierContext) -> Navigation {
             graph.destinations.push(node);
         }
     }
+    if let Some([a, b]) = map.objective_destinations {
+        if let (Some(&a), Some(&b)) = (graph.destinations.get(a), graph.destinations.get(b)) {
+            graph.objectives = Some([a, b]);
+        }
+    }
     graph.patrol = map
         .patrol_destinations
         .iter()
@@ -219,7 +246,7 @@ pub fn build(map: &MapConfig, physics: &RapierContext) -> Navigation {
         graph.positions.len(),
         graph.edges.iter().map(Vec::len).sum::<usize>()
     );
-    if std::env::var_os("CSRS_CAPTURE").is_some() {
+    if crate::game::dev_flag("CSRS_CAPTURE") {
         let nodes: Vec<_> = graph.positions.iter().map(|p| [p.x, p.y, p.z]).collect();
         let data = format!(
             "{{\"nodes\":{nodes:?},\"edges\":{:?},\"destinations\":{:?}}}",

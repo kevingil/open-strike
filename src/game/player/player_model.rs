@@ -42,7 +42,7 @@ pub fn sync_player_model(
                 alpha,
             );
             // The imported character faces +Z; camera forward is -Z.
-            *visibility = if model.is_local_player && std::env::var_os("CSRS_OBSERVER").is_none() {
+            *visibility = if model.is_local_player && !crate::game::dev_flag("CSRS_OBSERVER") {
                 Visibility::Hidden
             } else if actor.alive() || actor.respawn_remaining > 1.0 {
                 Visibility::Inherited

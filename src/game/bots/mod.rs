@@ -23,6 +23,7 @@ pub struct BotController {
     pub waypoint: usize,
     patrol: usize,
     repath_remaining: f32,
+    objective: Option<Vec3>,
 }
 impl BotController {
     pub fn new(slot: usize) -> Self {
@@ -35,6 +36,7 @@ impl BotController {
             waypoint: 0,
             patrol: slot,
             repath_remaining: 0.0,
+            objective: None,
         }
     }
 }
@@ -57,6 +59,7 @@ fn think(
     time: Res<Time>,
     config: Res<GameConfig>,
     nav: Res<Navigation>,
+    round: Res<crate::game::matchplay::rounds::RoundState>,
     context: ReadRapierContext,
     actors: Query<(Entity, &Transform, &Combatant)>,
     mut bots: Query<(
@@ -154,6 +157,14 @@ fn think(
             bot.target = None;
             intent.reload = weapon.magazine < 10;
             let feet = transform.translation - Vec3::Y * 0.9;
+            let goal = round.bot_goal(actor.team, bot.slot);
+            if goal != bot.objective {
+                bot.path.clear();
+                bot.objective = goal;
+            }
+            if goal.is_some_and(|p| p.distance(feet) < 0.48) {
+                continue;
+            }
             bot.repath_remaining -= time.delta_secs();
             let occupants: Vec<_> = actors
                 .iter()
@@ -174,15 +185,23 @@ fn think(
                 let Some(start) = nav.nearest(feet) else {
                     continue;
                 };
-                for _ in 0..nav.destinations.len() {
-                    let index = nav.patrol[bot.patrol % nav.patrol.len()];
-                    bot.patrol += 1;
-                    let path = nav.path_avoiding(start, nav.destinations[index], &occupants);
-                    if path.len() > 1 {
-                        bot.path = path;
+                if let Some(point) = bot.objective {
+                    if let Some(end) = nav.nearest(point) {
+                        bot.path = nav.path_avoiding(start, end, &occupants);
                         bot.waypoint = 1;
                         bot.repath_remaining = 2.0 + bot.slot as f32 * 0.1;
-                        break;
+                    }
+                } else {
+                    for _ in 0..nav.destinations.len() {
+                        let index = nav.patrol[bot.patrol % nav.patrol.len()];
+                        bot.patrol += 1;
+                        let path = nav.path_avoiding(start, nav.destinations[index], &occupants);
+                        if path.len() > 1 {
+                            bot.path = path;
+                            bot.waypoint = 1;
+                            bot.repath_remaining = 2.0 + bot.slot as f32 * 0.1;
+                            break;
+                        }
                     }
                 }
             }

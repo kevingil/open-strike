@@ -1,6 +1,215 @@
 use super::*;
+use crate::game::player::animation::SharedAnimations;
+use crate::game::player::player_model::PlayerModel;
+use crate::game::ui::menu::style;
+use bevy_rapier3d::render::DebugRenderContext;
+use std::fs::OpenOptions;
+use std::io::Write;
 
-pub(super) fn setup_debug_ui(
+pub(super) fn install(app: &mut App) {
+    if !crate::game::dev_flag("CSRS_DEBUG") {
+        return;
+    }
+    app.init_resource::<DebugTarget>()
+        .init_resource::<DebugPanelState>()
+        .init_gizmo_group::<SkeletonGizmos>()
+        .add_systems(Startup, (setup_skeleton_gizmos, setup_debug_ui))
+        .add_systems(
+            Update,
+            (
+                preview_clip.after(handle_debug_buttons),
+                update_animation_index_display,
+                handle_debug_buttons,
+                update_debug_display,
+                keyboard_debug_controls,
+                handle_debug_toggle,
+                handle_debug_drag,
+                update_debug_panel_position,
+                handle_postprocess_sliders,
+                update_postprocess_displays,
+            )
+                .run_if(in_state(GameState::MainMenu)),
+        )
+        .add_systems(Update, (draw_skeleton_gizmos, sync_panel));
+}
+
+fn sync_panel(game: Res<State<GameState>>, mut roots: Query<&mut Node, With<DebugUiRoot>>) {
+    for mut node in &mut roots {
+        node.display = if *game.get() == GameState::MainMenu {
+            Display::Flex
+        } else {
+            Display::None
+        };
+    }
+}
+
+/// Marker for the warehouse map (gameplay map preview)
+#[derive(Component)]
+struct WarehouseScene;
+
+/// Debug UI root
+#[derive(Component)]
+struct DebugUiRoot;
+
+/// Debug panel content (collapsible part)
+#[derive(Component)]
+struct DebugPanelContent;
+
+/// Debug panel header (draggable)
+#[derive(Component)]
+struct DebugPanelHeader;
+
+/// Toggle button for collapse/expand
+#[derive(Component)]
+struct DebugToggleButton;
+
+/// Toggle button icon (chevron)
+#[derive(Component)]
+struct DebugToggleIcon;
+
+/// Debug position display text
+#[derive(Component)]
+struct DebugDisplayText;
+
+/// Animation index display text
+#[derive(Component)]
+struct AnimationIndexDisplay;
+
+/// Marker for bloom intensity slider
+#[derive(Component)]
+struct BloomIntensitySlider;
+
+/// Marker for bloom intensity value display
+#[derive(Component)]
+struct BloomIntensityValue;
+
+/// Marker for contrast slider
+#[derive(Component)]
+struct ContrastSlider;
+
+/// Marker for contrast value display
+#[derive(Component)]
+struct ContrastValue;
+
+/// Marker for saturation slider
+#[derive(Component)]
+struct SaturationSlider;
+
+/// Marker for saturation value display
+#[derive(Component)]
+struct SaturationValue;
+
+/// State for the debug panel
+#[derive(Resource)]
+struct DebugPanelState {
+    expanded: bool,
+    position: Vec2,
+    dragging: bool,
+    drag_offset: Vec2,
+    show_skeleton: bool,
+    show_hitboxes: bool,
+    current_animation_index: usize,
+    // Post-process debug values
+    bloom_intensity: f32,
+    contrast: f32,
+    saturation: f32,
+}
+
+impl Default for DebugPanelState {
+    fn default() -> Self {
+        Self {
+            expanded: true,
+            position: Vec2::new(10.0, 80.0),
+            dragging: false,
+            drag_offset: Vec2::ZERO,
+            show_skeleton: false,
+            show_hitboxes: false,
+            current_animation_index: 0,
+            bloom_intensity: 0.015,
+            contrast: 1.0,
+            saturation: 1.0,
+        }
+    }
+}
+
+/// Which entity is being controlled
+#[derive(Resource, Default, PartialEq, Clone, Copy)]
+enum DebugTarget {
+    #[default]
+    Character,
+    Scene,
+    Camera,
+    // Retained only for the existing debug position serializer; no scene is loaded.
+    #[allow(dead_code)]
+    Warehouse,
+}
+
+/// Debug button actions
+#[derive(Component, Clone, Copy)]
+enum DebugButton {
+    // Target selection
+    SelectCharacter,
+    SelectScene,
+    SelectCamera,
+
+    // Position adjustments
+    PosXPlus,
+    PosXMinus,
+    PosYPlus,
+    PosYMinus,
+    PosZPlus,
+    PosZMinus,
+    // Scale adjustments
+    ScalePlus,
+    ScaleMinus,
+    // Rotation adjustments
+    RotXPlus,
+    RotXMinus,
+    RotYPlus,
+    RotYMinus,
+    // Actions
+    SavePositions,
+    ResetPositions,
+    // Debug visualization toggles
+    ToggleSkeleton,
+    ToggleHitboxes,
+    // Animation cycling
+    AnimPrev,
+    AnimNext,
+}
+
+// Button colors (also available in debug_widgets module)
+const BTN_NORMAL: Color = Color::srgba(0.2, 0.2, 0.3, 0.9);
+const BTN_HOVER: Color = Color::srgba(0.3, 0.3, 0.5, 0.9);
+const BTN_ACTIVE: Color = style::SELECTED;
+
+macro_rules! spawn_debug_button {
+    ($parent:expr, $label:expr, $action:expr) => {
+        $parent
+            .spawn((
+                $action,
+                Button,
+                Node {
+                    padding: UiRect::axes(Val::Px(8.0), Val::Px(4.0)),
+                    justify_content: JustifyContent::Center,
+                    align_items: AlignItems::Center,
+                    ..default()
+                },
+                BackgroundColor(BTN_NORMAL),
+                BorderRadius::all(Val::Px(4.0)),
+            ))
+            .with_child((
+                Text::new($label),
+                TextFont {
+                    font_size: 12.0,
+                    ..default()
+                },
+                TextColor(Color::WHITE),
+            ))
+    };
+}
+
+fn setup_debug_ui(
     mut commands: Commands,
     panel_state: Res<DebugPanelState>,
     asset_server: Res<AssetServer>,
@@ -8,7 +217,6 @@ pub(super) fn setup_debug_ui(
     // Debug UI panel - draggable window (persists across game states)
     commands
         .spawn((
-            DebugUiEntity,
             DebugUiRoot,
             Node {
                 position_type: PositionType::Absolute,
@@ -32,7 +240,7 @@ pub(super) fn setup_debug_ui(
                         padding: UiRect::axes(Val::Px(10.0), Val::Px(5.0)),
                         ..default()
                     },
-                    BackgroundColor(Color::srgba(0.1, 0.1, 0.15, 0.95)),
+                    BackgroundColor(style::PANEL),
                     BorderRadius::top(Val::Px(8.0)),
                 ))
                 .with_children(|header| {
@@ -43,7 +251,7 @@ pub(super) fn setup_debug_ui(
                             font_size: 14.0,
                             ..default()
                         },
-                        TextColor(Color::srgb(1.0, 1.0, 0.0)),
+                        TextColor(style::ICE),
                     ));
 
                     // Toggle button (collapse/expand) with chevron icon
@@ -86,7 +294,7 @@ pub(super) fn setup_debug_ui(
                         row_gap: Val::Px(6.0),
                         ..default()
                     },
-                    BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.85)),
+                    BackgroundColor(Color::srgb(0.02, 0.045, 0.075)),
                     BorderRadius::bottom(Val::Px(8.0)),
                 ))
                 .with_children(|content| {
@@ -317,14 +525,14 @@ pub(super) fn setup_debug_ui(
                             spawn_debug_button!(row, "<", DebugButton::AnimPrev);
                             row.spawn((
                                 AnimationIndexDisplay,
-                                Text::new("15"),
+                                Text::new("HOME"),
                                 TextFont {
                                     font_size: 11.0,
                                     ..default()
                                 },
-                                TextColor(Color::srgb(1.0, 1.0, 0.0)),
+                                TextColor(style::ICE),
                                 Node {
-                                    width: Val::Px(25.0),
+                                    width: Val::Px(64.0),
                                     justify_content: JustifyContent::Center,
                                     ..default()
                                 },
@@ -334,7 +542,7 @@ pub(super) fn setup_debug_ui(
 
                     // Post-processing section header
                     content.spawn((
-                        Text::new("— POST PROCESS —"),
+                        Text::new("POST PROCESS"),
                         TextFont {
                             font_size: 10.0,
                             ..default()
@@ -395,7 +603,7 @@ pub(super) fn setup_debug_ui(
                                     height: Val::Percent(100.0),
                                     ..default()
                                 },
-                                BackgroundColor(Color::srgb(0.3, 0.5, 0.8)),
+                                BackgroundColor(style::ICE),
                                 BorderRadius::left(Val::Px(2.0)),
                             ));
                         });
@@ -449,7 +657,7 @@ pub(super) fn setup_debug_ui(
                                     height: Val::Percent(100.0),
                                     ..default()
                                 },
-                                BackgroundColor(Color::srgb(0.3, 0.5, 0.8)),
+                                BackgroundColor(style::ICE),
                                 BorderRadius::left(Val::Px(2.0)),
                             ));
                         });
@@ -503,7 +711,7 @@ pub(super) fn setup_debug_ui(
                                     height: Val::Percent(100.0),
                                     ..default()
                                 },
-                                BackgroundColor(Color::srgb(0.3, 0.5, 0.8)),
+                                BackgroundColor(style::ICE),
                                 BorderRadius::left(Val::Px(2.0)),
                             ));
                         });
@@ -521,7 +729,8 @@ pub(super) fn setup_debug_ui(
         });
 }
 
-pub(super) fn handle_debug_buttons(
+fn handle_debug_buttons(
+    config: Res<GameConfig>,
     mut interaction_query: Query<
         (&Interaction, &DebugButton, &mut BackgroundColor),
         Changed<Interaction>,
@@ -568,7 +777,7 @@ pub(super) fn handle_debug_buttons(
     >,
 ) {
     // Get animation count, default to 1 if not loaded yet
-    let anim_count = shared_animations.as_ref().map(|a| a.count).unwrap_or(1);
+    let anim_count = shared_animations.as_ref().map_or(1, |a| a.count + 1);
     let move_amount = 0.1;
     let scale_factor = 1.1;
     let rot_amount = 0.1; // radians
@@ -593,6 +802,7 @@ pub(super) fn handle_debug_buttons(
                     }
                     DebugButton::ResetPositions => {
                         reset_positions(
+                            &config,
                             &mut char_query,
                             &mut scene_query,
                             &mut camera_query,
@@ -705,7 +915,7 @@ pub(super) fn handle_debug_buttons(
     }
 }
 
-pub(super) fn keyboard_debug_controls(
+fn keyboard_debug_controls(
     keys: Res<ButtonInput<KeyCode>>,
     target: Res<DebugTarget>,
     mut char_query: Query<
@@ -802,7 +1012,7 @@ pub(super) fn keyboard_debug_controls(
     }
 }
 
-pub(super) fn update_debug_display(
+fn update_debug_display(
     target: Res<DebugTarget>,
     char_query: Query<
         &Transform,
@@ -899,7 +1109,7 @@ pub(super) fn update_debug_display(
     );
 }
 
-pub(super) fn save_positions(
+fn save_positions(
     char_query: &Query<
         &mut Transform,
         (
@@ -1028,7 +1238,8 @@ pub(super) fn save_positions(
     }
 }
 
-pub(super) fn reset_positions(
+fn reset_positions(
+    config: &GameConfig,
     char_query: &mut Query<
         &mut Transform,
         (
@@ -1067,18 +1278,13 @@ pub(super) fn reset_positions(
     >,
 ) {
     for mut t in char_query.iter_mut() {
-        t.translation = Vec3::new(0.0, 0.0, 1.6615);
-        t.scale = Vec3::ONE;
-        t.rotation = Quat::from_axis_angle(Vec3::new(0.0, -1.0, 0.0), 0.0332);
+        *t = menu_scene(&config.map).character;
     }
     for mut t in scene_query.iter_mut() {
-        t.translation = Vec3::new(5.2099, 0.0, 2.4632);
-        t.scale = Vec3::splat(1.753397);
-        t.rotation = Quat::from_axis_angle(Vec3::new(0.0, 1.0, 0.0), 0.6154);
+        *t = background_pose(config);
     }
     for mut t in camera_query.iter_mut() {
-        *t = Transform::from_xyz(-0.0329, 2.7334, 5.4840)
-            .with_rotation(Quat::from_axis_angle(Vec3::new(-1.0, 0.0, 0.0), 0.1244));
+        *t = menu_scene(&config.map).camera;
     }
     for (mut t, mut vis) in warehouse_query.iter_mut() {
         t.translation = Vec3::ZERO;
@@ -1088,7 +1294,7 @@ pub(super) fn reset_positions(
     }
 }
 
-pub(super) fn handle_debug_toggle(
+fn handle_debug_toggle(
     mut panel_state: ResMut<DebugPanelState>,
     toggle_query: Query<&Interaction, (Changed<Interaction>, With<DebugToggleButton>)>,
     mut content_query: Query<&mut Visibility, With<DebugPanelContent>>,
@@ -1120,7 +1326,7 @@ pub(super) fn handle_debug_toggle(
     }
 }
 
-pub(super) fn handle_debug_drag(
+fn handle_debug_drag(
     mut panel_state: ResMut<DebugPanelState>,
     header_query: Query<&Interaction, With<DebugPanelHeader>>,
     mouse_button: Res<ButtonInput<MouseButton>>,
@@ -1130,7 +1336,7 @@ pub(super) fn handle_debug_drag(
         return;
     };
 
-    let Some(cursor_pos) = window.cursor_position() else {
+    let Some(cursor_pos) = window.physical_cursor_position() else {
         return;
     };
 
@@ -1158,7 +1364,7 @@ pub(super) fn handle_debug_drag(
     }
 }
 
-pub(super) fn update_debug_panel_position(
+fn update_debug_panel_position(
     panel_state: Res<DebugPanelState>,
     mut root_query: Query<&mut Node, With<DebugUiRoot>>,
 ) {
@@ -1177,14 +1383,14 @@ pub(super) fn update_debug_panel_position(
 pub(super) struct SkeletonGizmos;
 
 /// Configure skeleton gizmos to render on top of meshes
-pub(super) fn setup_skeleton_gizmos(mut config_store: ResMut<GizmoConfigStore>) {
+fn setup_skeleton_gizmos(mut config_store: ResMut<GizmoConfigStore>) {
     let (config, _) = config_store.config_mut::<SkeletonGizmos>();
     // Large negative depth_bias pushes gizmos towards the camera
     config.depth_bias = -100.0;
 }
 
 /// Draw skeleton gizmos for all player models (lines + spheres at joints)
-pub(super) fn draw_skeleton_gizmos(
+fn draw_skeleton_gizmos(
     mut skeleton_gizmos: Gizmos<SkeletonGizmos>,
     debug_state: Res<DebugPanelState>,
     // Query for all player models (home scene + in-game)
@@ -1226,7 +1432,7 @@ pub(super) fn draw_skeleton_gizmos(
 }
 
 /// Recursively traverse entity hierarchy and draw skeleton bones
-pub(super) fn draw_skeleton_recursive(
+fn draw_skeleton_recursive(
     entity: Entity,
     parent_position: Option<Vec3>,
     children_query: &Query<&Children>,
@@ -1286,30 +1492,63 @@ pub(super) fn draw_skeleton_recursive(
 }
 
 /// Update the animation index display text
-pub(super) fn update_animation_index_display(
+fn update_animation_index_display(
     panel_state: Res<DebugPanelState>,
-    shared_animations: Option<Res<SharedAnimations>>,
     mut query: Query<&mut Text, With<AnimationIndexDisplay>>,
 ) {
-    if !panel_state.is_changed() {
-        return;
-    }
-    let count = shared_animations.as_ref().map(|a| a.count).unwrap_or(0);
-    for mut text in &mut query {
-        **text = format!("{}/{}", panel_state.current_animation_index, count);
+    if panel_state.is_changed() {
+        for mut text in &mut query {
+            let index = panel_state.current_animation_index;
+            **text = if index == 0 {
+                "HOME".into()
+            } else {
+                format!(
+                    "{index} / {}",
+                    crate::game::player::animation::CLIP_NAMES.len()
+                )
+            };
+        }
     }
 }
 
-/// Update the home player animation when the index changes
+fn preview_clip(
+    state: Res<DebugPanelState>,
+    shared: Res<SharedAnimations>,
+    models: Query<(&CharacterRig, &PlayerAnimationController), With<HomePlayerModel>>,
+    mut players: Query<(&mut AnimationPlayer, &mut AnimationGraphHandle)>,
+    mut previous: Local<Option<(Entity, usize)>>,
+) {
+    let Ok((rig, controller)) = models.single() else {
+        return;
+    };
+    let Some(entity) = controller.animation_player_entity else {
+        return;
+    };
+    let index = state.current_animation_index;
+    if *previous == Some((entity, index)) {
+        return;
+    }
+    let Some((graph, clip)) = shared.preview(rig.0, index) else {
+        return;
+    };
+    if let Ok((mut player, mut handle)) = players.get_mut(entity) {
+        handle.0 = graph;
+        player.stop_all().play(clip).repeat();
+        *previous = Some((entity, index));
+    }
+}
 
-pub(super) fn handle_postprocess_sliders(
-    bloom_slider: Query<(&Interaction, &Node, &GlobalTransform), With<BloomIntensitySlider>>,
+fn handle_postprocess_sliders(
+    bloom_slider: Query<
+        (&Interaction, &ComputedNode, &GlobalTransform),
+        With<BloomIntensitySlider>,
+    >,
     contrast_slider: Query<
-        (&Interaction, &Node, &GlobalTransform),
+        (&Interaction, &ComputedNode, &GlobalTransform),
         (With<ContrastSlider>, Without<BloomIntensitySlider>),
     >,
     saturation_slider: Query<
-        (&Interaction, &Node, &GlobalTransform),
+        (&Interaction, &ComputedNode, &GlobalTransform),
         (
             With<SaturationSlider>,
             Without<BloomIntensitySlider>,
@@ -1319,6 +1558,7 @@ pub(super) fn handle_postprocess_sliders(
     windows: Query<&Window>,
     mut debug_state: ResMut<DebugPanelState>,
     mut bloom_query: Query<&mut Bloom, With<HomeSceneCamera>>,
+    mut grading: Query<&mut bevy::render::view::ColorGrading, With<HomeSceneCamera>>,
 ) {
     let Ok(window) = windows.single() else {
         return;
@@ -1350,6 +1590,11 @@ pub(super) fn handle_postprocess_sliders(
                 calculate_postprocess_slider_value(cursor_pos, node, transform, 0.0, 2.0)
             {
                 debug_state.contrast = new_value;
+                for mut grade in &mut grading {
+                    for section in grade.all_sections_mut() {
+                        section.contrast = new_value;
+                    }
+                }
             }
         }
     }
@@ -1361,24 +1606,26 @@ pub(super) fn handle_postprocess_sliders(
                 calculate_postprocess_slider_value(cursor_pos, node, transform, 0.0, 2.0)
             {
                 debug_state.saturation = new_value;
+                for mut grade in &mut grading {
+                    grade.global.post_saturation = new_value;
+                }
             }
         }
     }
 }
 
 /// Calculate slider value from cursor position
-pub(super) fn calculate_postprocess_slider_value(
+fn calculate_postprocess_slider_value(
     cursor_pos: Vec2,
-    node: &Node,
+    node: &ComputedNode,
     transform: &GlobalTransform,
     min: f32,
     max: f32,
 ) -> Option<f32> {
-    let width = match node.width {
-        Val::Px(w) => w,
-        Val::Percent(p) => p * 5.0,
-        _ => return None,
-    };
+    let width = node.size().x;
+    if width <= 0. {
+        return None;
+    }
 
     let left = transform.translation().x - width / 2.0;
     let normalized = ((cursor_pos.x - left) / width).clamp(0.0, 1.0);
@@ -1386,7 +1633,7 @@ pub(super) fn calculate_postprocess_slider_value(
 }
 
 /// Update post-processing value displays and slider fills
-pub(super) fn update_postprocess_displays(
+fn update_postprocess_displays(
     debug_state: Res<DebugPanelState>,
     mut bloom_value: Query<
         &mut Text,

@@ -7,9 +7,20 @@
         rotation: (0.0, 1.0, 0.0, 0.0),
     ),
     lighting: (
-        ambient_color: (r: 1.0, g: 1.0, b: 1.0),
-        ambient_brightness: 500.0,
-        point_lights: [],
+        ambient_color: (r: 0.58, g: 0.76, b: 1.0),
+        ambient_brightness: 1400.0,
+        point_lights: [
+            (
+                position: (x: 5.175, y: 2.8, z: -3.0),
+                color: (r: 0.66, g: 0.85, b: 1.0),
+                intensity: 42000.0, range: 8.0, shadows: false,
+            ),
+            (
+                position: (x: 5.175, y: 2.8, z: -8.0),
+                color: (r: 1.0, g: 0.81, b: 0.65),
+                intensity: 82000.0, range: 9.0, shadows: false,
+            ),
+        ],
         directional_lights: [
             (
                 direction: (x: 1.0, y: 2.0, z: 1.0),
@@ -20,16 +31,16 @@
         ],
     ),
     camera: (
-        exposure_ev100: 15.0,
+        exposure_ev100: 11.5,
         fov: 90.0,
     ),
-    fog: None,
+    fog: Some((color: (r: 0.13, g: 0.21, b: 0.30, a: 1.0), density: 0.014)),
     post_process: (
         bloom_intensity: 0.05,
         tonemapping: TonyMcMapface,
     ),
     spawn_points: [
-        (position: (x: 0.0, y: 0.03, z: 0.0), rotation: 0.0),
+        (position: (x: 5.175, y: 0.03, z: -1.5), rotation: 0.0),
     ],
     clear_color: Some((r: 0.53, g: 0.81, b: 0.92)),
 )

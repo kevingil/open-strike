@@ -93,6 +93,7 @@ struct EquipmentPreset(&'static EquipmentItem);
 
 impl Plugin for LoadoutTabPlugin {
     fn build(&self, app: &mut App) {
+        #[cfg(any(debug_assertions, feature = "dev-tools"))]
         if std::env::var_os("CSRS_CAPTURE").is_some()
             && std::env::var_os("CSRS_CAPTURE_LOADOUT").is_some()
         {
@@ -132,7 +133,7 @@ fn setup(mut commands: Commands, previews: Res<CharacterPreviews>, server: Res<A
                 overflow: Overflow::scroll_y(),
                 ..page()
             },
-            BackgroundColor(Color::srgba(0.16, 0.19, 0.22, 0.68)),
+            BackgroundColor(BACKDROP),
             GlobalZIndex(150),
         ))
         .with_children(|root| {

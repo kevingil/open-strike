@@ -3,6 +3,7 @@ use crate::game::{
     assets::GameAssets,
     config::GameConfig,
     map::{spawn_lighting, MapConfig},
+    matchplay::SpawnLayout,
     sound_library::SoundLibrary,
     GameState,
 };
@@ -159,6 +160,14 @@ fn load_level(
             next.set(GameState::LoadFailed);
             return;
         }
+        if config
+            .objective_destinations
+            .is_some_and(|[a, b]| a == b || a.max(b) >= config.navigation.len())
+        {
+            status.message = "Invalid objective destinations".into();
+            next.set(GameState::LoadFailed);
+            return;
+        }
         if game.mode.scored()
             && (config.navigation.is_empty()
                 || config.patrol_destinations.is_empty()
@@ -181,8 +190,11 @@ fn load_level(
                             < 3
                 }))
         {
-            status.message =
-                "Team Deathmatch requires navigation and three spawn points per team".into();
+            status.message = if game.mode.teams() {
+                "Team play requires navigation and three spawn points per team".into()
+            } else {
+                "Deathmatch requires navigation and valid patrol destinations".into()
+            };
             next.set(GameState::LoadFailed);
             return;
         }
@@ -211,6 +223,14 @@ fn load_level(
                 named_shapes: default(),
             },
         ));
+        // Keep decorative meshes out of the physics hierarchy.
+        if !role.is_server() && game.map == crate::game::config::MapId::Mirage {
+            commands.spawn((
+                LevelEntity,
+                SceneRoot(server.load("maps/de_mirage/details.glb#Scene0")),
+                config.transform.to_transform(),
+            ));
+        }
         spawn_lighting(&mut commands, &config.lighting, LevelEntity);
         commands.insert_resource(ClearColor(
             config
@@ -367,6 +387,17 @@ fn load_level(
             return;
         }
     }
+    if let Some(net) = net.as_ref() {
+        if let Some(reason) = net.rejected() {
+            status.message = format!("Match server refused the connection: {reason}");
+            next.set(GameState::LoadFailed);
+            return;
+        }
+        if !net.welcomed() {
+            status.message = "Connecting to match server...".into();
+            return;
+        }
+    }
     let navigation = crate::game::bots::navigation::build(config, &physics);
     if game.mode.scored() {
         for spawn in &config.spawn_points {
@@ -391,18 +422,21 @@ fn load_level(
             }
         }
     }
-    commands.insert_resource(navigation);
-    if let Some(net) = net.as_ref() {
-        if let Some(reason) = net.rejected() {
-            status.message = format!("Match server refused the connection: {reason}");
-            next.set(GameState::LoadFailed);
-            return;
-        }
-        if !net.welcomed() {
-            status.message = "Connecting to match server...".into();
-            return;
-        }
+    let layout = SpawnLayout::new(&game.mode, config, &navigation);
+    if game.mode.rounds()
+        && [
+            crate::game::matchplay::Team::Attacker,
+            crate::game::matchplay::Team::Defender,
+        ]
+        .iter()
+        .any(|&team| layout.for_team(team).len() < game.mode.team_size())
+    {
+        status.message = "Not enough connected starting positions for this mode".into();
+        next.set(GameState::LoadFailed);
+        return;
     }
+    commands.insert_resource(layout);
+    commands.insert_resource(navigation);
     info!("Map ready: {}", config.name);
     next.set(GameState::Playing);
 }

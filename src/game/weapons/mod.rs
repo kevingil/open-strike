@@ -431,6 +431,14 @@ impl Plugin for WeaponPlugin {
                     .chain(),
             )
             .add_systems(
+                PostUpdate,
+                (viewmodel::align_support_arm, viewmodel::animate_dual)
+                    .chain()
+                    .after(bevy::app::Animation)
+                    .before(TransformSystem::TransformPropagate)
+                    .run_if(in_state(GameState::Playing)),
+            )
+            .add_systems(
                 Update,
                 combat::shot_effects.run_if(in_state(GameState::Playing)),
             );

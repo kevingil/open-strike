@@ -44,20 +44,30 @@ pub fn update(
     children: Query<&Children>,
     practice: Query<Entity, With<PracticeCounts>>,
 ) {
-    let tdm = config.mode.scored();
+    let scored = config.mode.scored();
     for entity in &practice {
         if let Ok(mut node) = nodes.get_mut(entity) {
-            node.display = if tdm { Display::None } else { Display::Flex };
+            node.display = if scored { Display::None } else { Display::Flex };
         }
     }
     let Ok(root) = root.single() else {
         return;
     };
     if let Ok(mut node) = nodes.get_mut(root) {
-        node.display = if tdm { Display::Flex } else { Display::None };
+        node.display = if scored { Display::Flex } else { Display::None };
     }
     let mut ranked: Vec<_> = actors.iter().collect();
-    ranked.sort_by(|(_, a, _), (_, b, _)| b.kills.cmp(&a.kills).then_with(|| a.slot.cmp(&b.slot)));
+    ranked.sort_by_key(|(_, actor, _)| {
+        (
+            if config.mode.teams() {
+                actor.team.index()
+            } else {
+                0
+            },
+            std::cmp::Reverse(actor.kills),
+            actor.slot,
+        )
+    });
     for (entity, card) in &cards {
         if !actors.contains(card.actor) {
             commands.entity(entity).despawn();
@@ -65,6 +75,13 @@ pub fn update(
     }
     let mut order = Vec::new();
     for (actor_id, actor, local) in ranked {
+        let tint = if config.mode.teams() {
+            team_color(actor.team)
+        } else if local.is_some() {
+            super::CYAN
+        } else {
+            super::super::menu::style::MUTED
+        };
         let label = if local.is_some() { "YOU" } else { &actor.name };
         if let Some((entity, card)) = cards.iter().find(|(_, c)| c.actor == actor_id) {
             order.push(entity);
@@ -83,11 +100,7 @@ pub fn update(
                 }
             }
             if let Ok(mut border) = borders.get_mut(entity) {
-                border.0 = if local.is_some() {
-                    Color::WHITE
-                } else {
-                    team_color(actor.team)
-                };
+                border.0 = if local.is_some() { Color::WHITE } else { tint };
             }
         } else {
             let portrait = commands
@@ -102,7 +115,7 @@ pub fn update(
                 .id();
             let name = commands
                 .spawn((
-                    text(label, 8.0, team_color(actor.team)),
+                    text(label, 9.0, tint),
                     TextLayout::new_with_no_wrap(),
                     Node {
                         max_width: Val::VMin(6.0),
@@ -129,11 +142,7 @@ pub fn update(
                         ..default()
                     },
                     BackgroundColor(Color::srgba(0.05, 0.06, 0.07, 0.52)),
-                    BorderColor(if local.is_some() {
-                        Color::WHITE
-                    } else {
-                        team_color(actor.team)
-                    }),
+                    BorderColor(if local.is_some() { Color::WHITE } else { tint }),
                 ))
                 .add_children(&[portrait, name, score])
                 .id();

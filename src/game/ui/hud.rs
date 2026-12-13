@@ -3,7 +3,7 @@ use super::radar::HudImages;
 use crate::game::{
     config::{GameConfig, GameMode},
     level::level::{LoadedGameplayMapConfig, LoadingStatus},
-    matchplay::{Combatant, MatchSession, Team},
+    matchplay::{Combatant, MatchSession},
     player::player::LocalPlayer,
     weapons::WeaponState,
     GameState,
@@ -15,10 +15,12 @@ mod ranking;
 mod weapon_slots;
 use assets::HudArt;
 use weapon_slots::AmmoOnly;
-const CYAN: Color = Color::srgb(0.03, 0.86, 0.83);
-const PANEL: Color = Color::srgba(0.02, 0.03, 0.04, 0.38);
+const CYAN: Color = super::menu::style::ICE;
+const PANEL: Color = Color::srgba(0.021, 0.046, 0.085, 0.74);
 #[derive(Component)]
 struct HudRoot;
+#[derive(Component)]
+struct Radar;
 #[derive(Component)]
 struct HudFont(f32);
 #[derive(Component)]
@@ -30,8 +32,8 @@ enum Label {
     Reload,
     Timer,
     Score,
-    AliveT,
-    AliveCt,
+    Hits,
+    Best,
     Location,
     Mode,
 }
@@ -91,6 +93,7 @@ fn setup(mut commands: Commands, images: Res<HudImages>, art: Res<HudArt>) {
             Node {
                 width: Val::Percent(100.0),
                 height: Val::Percent(100.0),
+                justify_content: JustifyContent::Center,
                 position_type: PositionType::Absolute,
                 ..default()
             },
@@ -112,6 +115,7 @@ fn setup(mut commands: Commands, images: Res<HudImages>, art: Res<HudArt>) {
                 },
             ));
             root.spawn((
+                Radar,
                 ImageNode::new(images.radar.clone()),
                 Node {
                     position_type: PositionType::Absolute,
@@ -143,11 +147,11 @@ fn setup(mut commands: Commands, images: Res<HudImages>, art: Res<HudArt>) {
                         },
                         ranking::PracticeCounts,
                         BackgroundColor(PANEL),
-                        BorderColor(Color::srgb(0.8, 0.68, 0.35)),
+                        BorderColor(super::menu::style::ACCENT),
                     ))
                     .with_children(|panel| {
-                        panel.spawn((Label::AliveT, text("3", 26.0, Color::WHITE)));
-                        panel.spawn(text("Alive", 9.0, Color::WHITE));
+                        panel.spawn((Label::Hits, text("3", 26.0, Color::WHITE)));
+                        panel.spawn(text("HITS", 9.0, Color::WHITE));
                     });
                 score
                     .spawn((
@@ -175,24 +179,28 @@ fn setup(mut commands: Commands, images: Res<HudImages>, art: Res<HudArt>) {
                         },
                         ranking::PracticeCounts,
                         BackgroundColor(PANEL),
-                        BorderColor(Color::srgb(0.45, 0.7, 0.85)),
+                        BorderColor(CYAN),
                     ))
                     .with_children(|panel| {
-                        panel.spawn((Label::AliveCt, text("3", 26.0, Color::WHITE)));
-                        panel.spawn(text("Alive", 9.0, Color::WHITE));
+                        panel.spawn((Label::Best, text("3", 26.0, Color::WHITE)));
+                        panel.spawn(text("BEST", 9.0, Color::WHITE));
                     });
             });
-            root.spawn(Node {
-                position_type: PositionType::Absolute,
-                top: Val::VMin(12.8),
-                width: Val::Percent(100.0),
-                justify_content: JustifyContent::Center,
-                column_gap: Val::VMin(1.0),
-                ..default()
-            })
+            root.spawn((
+                Node {
+                    position_type: PositionType::Absolute,
+                    top: Val::VMin(14.8),
+                    align_self: AlignSelf::Start,
+                    justify_self: JustifySelf::Center,
+                    padding: UiRect::axes(Val::Px(12.), Val::Px(4.)),
+                    column_gap: Val::VMin(1.0),
+                    ..default()
+                },
+                BackgroundColor(PANEL),
+            ))
             .with_children(|row| {
-                row.spawn((Label::Mode, text("TDM", 10.0, Color::WHITE)));
-                row.spawn((Label::Score, text("0 : 0", 12.0, Color::WHITE)));
+                row.spawn((Label::Mode, text("TDM", 14., CYAN)));
+                row.spawn((Label::Score, text("0 : 0", 14., Color::WHITE)));
             });
             root.spawn((
                 Node {
@@ -360,31 +368,42 @@ fn update(
     state: Res<State<GameState>>,
     config: Res<GameConfig>,
     session: Res<MatchSession>,
+    round: Res<crate::game::matchplay::rounds::RoundState>,
+    role: Res<crate::game::net::NetRole>,
     loading: Res<LoadingStatus>,
     map: Res<LoadedGameplayMapConfig>,
     actors: Query<(&Transform, &Combatant, &WeaponState, Option<&LocalPlayer>)>,
     mut root: Query<&mut Visibility, With<HudRoot>>,
+    mut radar: Query<&mut Visibility, (With<Radar>, Without<HudRoot>)>,
     mut labels: Query<(&Label, &mut Text), Without<StatusText>>,
     mut status: Query<&mut Text, (With<StatusText>, Without<Label>)>,
     mut bars: Query<(&Bar, &mut Node)>,
 ) {
+    for mut visibility in &mut radar {
+        *visibility = if config.mode.scored() {
+            Visibility::Inherited
+        } else {
+            Visibility::Hidden
+        };
+    }
     if let Ok(mut visibility) = root.single_mut() {
         *visibility = if matches!(
             state.get(),
             GameState::Playing | GameState::Paused | GameState::Finished
-        ) {
+        ) && !crate::game::dev_flag("CSRS_HIDE_HUD")
+        {
             Visibility::Visible
         } else {
             Visibility::Hidden
         };
     }
     let player = actors.iter().find(|(_, _, _, local)| local.is_some());
-    let mut alive = [0; 2];
-    for (_, actor, _, _) in &actors {
-        if actor.alive() {
-            alive[actor.team.index()] += 1;
-        }
-    }
+    let rival = actors
+        .iter()
+        .filter(|(_, _, _, local)| local.is_none())
+        .map(|(_, a, _, _)| a.kills)
+        .max()
+        .unwrap_or(0);
     let remaining = config
         .match_settings
         .time_limit
@@ -427,20 +446,42 @@ fn update(
                     }
                 }
                 Label::Timer => {
-                    if config.mode.scored() {
-                        format!("{:02}:{:02}", remaining / 60, remaining % 60)
+                    let seconds = if config.mode.rounds() {
+                        round.remaining.ceil() as u32
+                    } else if config.mode.scored() {
+                        remaining
                     } else {
-                        "--:--".into()
-                    }
+                        session.elapsed as u32
+                    };
+                    format!("{:02}:{:02}", seconds / 60, seconds % 60)
                 }
-                Label::Score => format!("{} : {}", session.score[0], session.score[1]),
-                Label::AliveT => alive[Team::Attacker.index()].to_string(),
-                Label::AliveCt => alive[Team::Defender.index()].to_string(),
+                Label::Score => match config.mode {
+                    GameMode::Freemode => format!("STREAK   {}", session.practice_streak),
+                    GameMode::Deathmatch => {
+                        format!("YOU   {}     /     RIVAL   {rival}", actor.kills)
+                    }
+                    GameMode::ArmsRace => format!(
+                        "{} / {}     RIVAL   {rival}",
+                        actor.kills,
+                        crate::game::matchplay::ARMS_RACE_LIMIT
+                    ),
+                    _ if config.mode.rounds() => format!(
+                        "RED  {}   /   {}  BLUE     •     {}",
+                        session.score[0],
+                        session.score[1],
+                        round.status(actor.team)
+                    ),
+                    _ => format!("{} : {}", session.score[0], session.score[1]),
+                },
+                Label::Hits => session.practice_hits.to_string(),
+                Label::Best => session.practice_best.to_string(),
                 Label::Location => location.into(),
                 Label::Mode => match config.mode {
                     GameMode::TeamDeathmatch => "TDM".into(),
-                    GameMode::Deathmatch => "DM".into(),
+                    GameMode::Deathmatch => "FFA".into(),
+                    GameMode::ArmsRace => "ARMS RACE".into(),
                     GameMode::Freemode => "PRACTICE".into(),
+                    _ => format!("ROUND  {}  /  FIRST TO  {}", round.number, round.target),
                 },
             };
         }
@@ -450,7 +491,8 @@ fn update(
                 Bar::Armor => actor.armor,
                 Bar::Reload => {
                     if weapon.reload_remaining > 0.0 {
-                        (1.0 - weapon.reload_remaining / crate::game::weapons::AK47.reload_seconds)
+                        (1.0 - weapon.reload_remaining
+                            / weapon.active.stats().reload_seconds.max(0.001))
                             * 100.0
                     } else {
                         0.0
@@ -466,9 +508,17 @@ fn update(
                 config.map.name(),
                 loading.message
             ),
+            GameState::LoadFailed if role.is_client() => format!(
+                "COULD NOT JOIN MATCH\n{}\nEnter  /  Main menu",
+                loading.message
+            ),
             GameState::LoadFailed => format!(
                 "COULD NOT START MATCH\n{}\nEnter - retry    Esc - menu",
                 loading.message
+            ),
+            GameState::Finished if role.is_client() => format!(
+                "{}\n{} : {}\nEnter  /  Main menu",
+                session.result, session.score[0], session.score[1]
             ),
             GameState::Finished => format!(
                 "{}\n{} : {}\nEnter - play again    Esc - menu",
@@ -477,7 +527,11 @@ fn update(
             GameState::Playing => player
                 .filter(|(_, a, _, _)| !a.alive())
                 .map(|(_, a, _, _)| {
-                    format!("ELIMINATED\nRespawn in {:.0}", a.respawn_remaining.max(0.0))
+                    if config.mode.rounds() {
+                        "ELIMINATED\nWaiting for next round".into()
+                    } else {
+                        format!("ELIMINATED\nRespawn in {:.0}", a.respawn_remaining.max(0.0))
+                    }
                 })
                 .unwrap_or_default(),
             _ => String::new(),

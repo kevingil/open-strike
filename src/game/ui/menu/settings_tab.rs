@@ -19,6 +19,7 @@ impl Plugin for SettingsTabPlugin {
                     .chain()
                     .run_if(in_state(GameState::MainMenu).and(in_state(MenuTab::Settings))),
             );
+        #[cfg(any(debug_assertions, feature = "dev-tools"))]
         if std::env::var_os("CSRS_CAPTURE").is_some()
             && std::env::var_os("CSRS_CAPTURE_SETTINGS").is_some()
         {
@@ -127,7 +128,7 @@ struct ResetButton;
 
 const LINE: Color = Color::srgba(1., 1., 1., 0.14);
 const TRACK: Color = Color::srgba(1., 1., 1., 0.18);
-const FILL: Color = Color::srgb(0.73, 0.76, 0.76);
+const FILL: Color = ICE;
 
 fn setup(mut commands: Commands, settings: Res<PlayerSettings>) {
     commands
@@ -138,7 +139,7 @@ fn setup(mut commands: Commands, settings: Res<PlayerSettings>) {
                 row_gap: Val::Px(0.),
                 ..page()
             },
-            BackgroundColor(Color::srgba(0.12, 0.14, 0.15, 0.72)),
+            BackgroundColor(BACKDROP),
             GlobalZIndex(150),
         ))
         .with_children(|root| {

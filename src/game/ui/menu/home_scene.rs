@@ -1,4 +1,3 @@
-use debug::*;
 #[cfg(not(target_arch = "wasm32"))]
 use std::time::Instant;
 #[cfg(target_arch = "wasm32")]
@@ -10,16 +9,11 @@ use bevy::{
     prelude::*,
     render::camera::Exposure,
 };
-use bevy_rapier3d::render::DebugRenderContext;
-use std::fs::OpenOptions;
-use std::io::Write;
 
 use super::scene_definition::{menu_scene, MENU_VERTICAL_FOV};
 use crate::game::config::GameConfig;
 use crate::game::map::spawn_lighting;
-use crate::game::player::animation::SharedAnimations;
 use crate::game::player::animation::{CharacterRig, PlayerAnimationController, ShowcaseAnimation};
-use crate::game::player::player_model::PlayerModel;
 use crate::game::player::skins::SkinRegistry;
 use crate::game::ui::menu::PlayerLoadout;
 use crate::game::GameState;
@@ -28,71 +22,32 @@ pub struct HomeScenePlugin;
 
 impl Plugin for HomeScenePlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<DebugTarget>()
-            .init_resource::<DebugPanelState>()
-            .init_gizmo_group::<SkeletonGizmos>()
-            .add_systems(
-                Startup,
-                (
-                    setup_skeleton_gizmos,
-                    setup_debug_ui.run_if(|| std::env::var_os("CSRS_DEBUG").is_some()),
-                ),
+        #[cfg(any(debug_assertions, feature = "dev-tools"))]
+        debug::install(app);
+        app.add_systems(
+            Update,
+            (
+                update_showcase_skin,
+                showcase_visibility,
+                asset_status,
+                fit_camera,
+                portrait_motion,
             )
-            .add_systems(
-                Update,
-                (
-                    update_showcase_skin,
-                    showcase_visibility,
-                    asset_status,
-                    fit_camera,
-                )
-                    .run_if(in_state(GameState::MainMenu)),
-            )
-            .add_systems(
-                Update,
-                setup_home_scene
-                    .run_if(in_state(GameState::MainMenu))
-                    .run_if(|cameras: Query<(), With<HomeSceneCamera>>| cameras.is_empty()),
-            )
-            .add_systems(OnExit(GameState::MainMenu), cleanup_home_scene)
-            // Home scene specific systems (only in MainMenu)
-            .add_systems(
-                Update,
-                (update_animation_index_display,).run_if(in_state(GameState::MainMenu)),
-            )
-            // Debug panel systems (run in both MainMenu and Playing)
-            .add_systems(
-                Update,
-                (
-                    handle_debug_buttons,
-                    update_debug_display,
-                    keyboard_debug_controls,
-                    handle_debug_toggle,
-                    handle_debug_drag,
-                    update_debug_panel_position,
-                    handle_postprocess_sliders,
-                    update_postprocess_displays,
-                )
-                    .run_if(
-                        in_state(GameState::MainMenu)
-                            .and(|| std::env::var_os("CSRS_DEBUG").is_some()),
-                    ),
-            )
-            // Debug skeleton gizmos run globally for all player models
-            .add_systems(
-                Update,
-                draw_skeleton_gizmos.run_if(|| std::env::var_os("CSRS_DEBUG").is_some()),
-            );
+                .run_if(in_state(GameState::MainMenu)),
+        )
+        .add_systems(
+            Update,
+            setup_home_scene
+                .run_if(in_state(GameState::MainMenu))
+                .run_if(|cameras: Query<(), With<HomeSceneCamera>>| cameras.is_empty()),
+        )
+        .add_systems(OnExit(GameState::MainMenu), cleanup_home_scene);
     }
 }
 
 /// Marker for home scene entities (cleaned up when leaving menu)
 #[derive(Component, Clone)]
 pub struct HomeSceneEntity;
-
-/// Marker for debug UI entities (persists across states)
-#[derive(Component)]
-pub struct DebugUiEntity;
 
 /// Marker for the home scene 3D camera (separate from game camera)
 #[derive(Component)]
@@ -111,173 +66,15 @@ struct BackgroundLoad {
     reported: bool,
 }
 
-/// Marker for the warehouse map (gameplay map preview)
-#[derive(Component)]
-struct WarehouseScene;
+#[cfg(any(debug_assertions, feature = "dev-tools"))]
+mod debug;
 
-/// Debug UI root
-#[derive(Component)]
-struct DebugUiRoot;
-
-/// Debug panel content (collapsible part)
-#[derive(Component)]
-struct DebugPanelContent;
-
-/// Debug panel header (draggable)
-#[derive(Component)]
-struct DebugPanelHeader;
-
-/// Toggle button for collapse/expand
-#[derive(Component)]
-struct DebugToggleButton;
-
-/// Toggle button icon (chevron)
-#[derive(Component)]
-struct DebugToggleIcon;
-
-/// Debug position display text
-#[derive(Component)]
-struct DebugDisplayText;
-
-/// Animation index display text
-#[derive(Component)]
-struct AnimationIndexDisplay;
-
-/// Marker for bloom intensity slider
-#[derive(Component)]
-struct BloomIntensitySlider;
-
-/// Marker for bloom intensity value display
-#[derive(Component)]
-struct BloomIntensityValue;
-
-/// Marker for contrast slider
-#[derive(Component)]
-struct ContrastSlider;
-
-/// Marker for contrast value display
-#[derive(Component)]
-struct ContrastValue;
-
-/// Marker for saturation slider
-#[derive(Component)]
-struct SaturationSlider;
-
-/// Marker for saturation value display
-#[derive(Component)]
-struct SaturationValue;
-
-/// State for the debug panel
-#[derive(Resource)]
-struct DebugPanelState {
-    expanded: bool,
-    position: Vec2,
-    dragging: bool,
-    drag_offset: Vec2,
-    show_skeleton: bool,
-    show_hitboxes: bool,
-    current_animation_index: usize,
-    // Post-process debug values
-    bloom_intensity: f32,
-    contrast: f32,
-    saturation: f32,
-}
-
-impl Default for DebugPanelState {
-    fn default() -> Self {
-        Self {
-            expanded: true,
-            position: Vec2::new(10.0, 80.0),
-            dragging: false,
-            drag_offset: Vec2::ZERO,
-            show_skeleton: false,
-            show_hitboxes: false,
-            current_animation_index: 16, // Home idle animation
-            bloom_intensity: 0.05,
-            contrast: 1.0,
-            saturation: 1.0,
-        }
+fn background_pose(config: &GameConfig) -> Transform {
+    match config.map {
+        crate::game::config::MapId::Inferno => Transform::from_xyz(0.9, 0., 22.8),
+        _ => Transform::default(),
     }
 }
-
-/// Which entity is being controlled
-#[derive(Resource, Default, PartialEq, Clone, Copy)]
-enum DebugTarget {
-    #[default]
-    Character,
-    Scene,
-    Camera,
-    // Retained only for the existing debug position serializer; no scene is loaded.
-    #[allow(dead_code)]
-    Warehouse,
-}
-
-/// Debug button actions
-#[derive(Component, Clone, Copy)]
-enum DebugButton {
-    // Target selection
-    SelectCharacter,
-    SelectScene,
-    SelectCamera,
-
-    // Position adjustments
-    PosXPlus,
-    PosXMinus,
-    PosYPlus,
-    PosYMinus,
-    PosZPlus,
-    PosZMinus,
-    // Scale adjustments
-    ScalePlus,
-    ScaleMinus,
-    // Rotation adjustments
-    RotXPlus,
-    RotXMinus,
-    RotYPlus,
-    RotYMinus,
-    // Actions
-    SavePositions,
-    ResetPositions,
-    // Debug visualization toggles
-    ToggleSkeleton,
-    ToggleHitboxes,
-    // Animation cycling
-    AnimPrev,
-    AnimNext,
-}
-
-// Button colors (also available in debug_widgets module)
-const BTN_NORMAL: Color = Color::srgba(0.2, 0.2, 0.3, 0.9);
-const BTN_HOVER: Color = Color::srgba(0.3, 0.3, 0.5, 0.9);
-const BTN_ACTIVE: Color = Color::srgba(0.2, 0.6, 0.3, 0.9);
-
-macro_rules! spawn_debug_button {
-    ($parent:expr, $label:expr, $action:expr) => {
-        $parent
-            .spawn((
-                $action,
-                Button,
-                Node {
-                    padding: UiRect::axes(Val::Px(8.0), Val::Px(4.0)),
-                    justify_content: JustifyContent::Center,
-                    align_items: AlignItems::Center,
-                    ..default()
-                },
-                BackgroundColor(BTN_NORMAL),
-                BorderRadius::all(Val::Px(4.0)),
-            ))
-            .with_child((
-                Text::new($label),
-                TextFont {
-                    font_size: 12.0,
-                    ..default()
-                },
-                TextColor(Color::WHITE),
-            ))
-    };
-}
-
-mod debug;
 
 fn setup_home_scene(
     mut commands: Commands,
@@ -293,6 +90,8 @@ fn setup_home_scene(
         HomeSceneCamera,
         super::glass::MenuGlassSettings::default(),
         Camera3d::default(),
+        #[cfg(not(target_arch = "wasm32"))]
+        Msaa::Off,
         Projection::Perspective(PerspectiveProjection {
             fov: MENU_VERTICAL_FOV.to_radians(),
             near: 0.1,
@@ -305,6 +104,13 @@ fn setup_home_scene(
             ..default()
         },
         definition.camera,
+        #[cfg(not(target_arch = "wasm32"))]
+        bevy::core_pipeline::dof::DepthOfField {
+            focal_distance: 1.20,
+            aperture_f_stops: 1.6,
+            max_circle_of_confusion_diameter: 14.,
+            ..default()
+        },
         Exposure { ev100: 13.0 },
         Bloom {
             intensity: 0.015,
@@ -317,7 +123,7 @@ fn setup_home_scene(
             ..default()
         },
     ));
-    let path = if std::env::var_os("CSRS_MENU_MISSING").is_some() {
+    let path = if crate::game::dev_flag("CSRS_MENU_MISSING") {
         "generated/menu/missing.glb#Scene0"
     } else {
         definition.scene
@@ -330,8 +136,18 @@ fn setup_home_scene(
             reported: false,
         },
         SceneRoot(asset_server.load(path)),
-        Transform::default(),
+        background_pose(&config),
     ));
+    if config.map == crate::game::config::MapId::Mirage {
+        // Same source anchor and yaw as the cropped A courtyard.
+        let rotation = Quat::from_rotation_y(-0.4);
+        commands.spawn((
+            HomeSceneEntity,
+            SceneRoot(asset_server.load("maps/de_mirage/details.glb#Scene0")),
+            Transform::from_translation(rotation * Vec3::new(11.7, 4.5, -55.5))
+                .with_rotation(rotation),
+        ));
+    }
     commands.spawn((
         HomeSceneEntity,
         HomePlayerModel,
@@ -342,6 +158,23 @@ fn setup_home_scene(
         definition.character,
     ));
     spawn_lighting(&mut commands, &definition.lighting, HomeSceneEntity);
+    for (position, color, intensity) in [
+        ((0.33, 1.62, 1.13), Color::srgb(1., 0.88, 0.77), 95_000.),
+        ((0.72, 1.96, -0.6), Color::srgb(1., 0.30, 0.13), 165_000.),
+        ((-0.94, 1.86, 0.42), Color::srgb(0.59, 0.80, 1.), 72_000.),
+    ] {
+        commands.spawn((
+            HomeSceneEntity,
+            PointLight {
+                color,
+                intensity,
+                range: 2.6,
+                radius: 0.22,
+                ..default()
+            },
+            Transform::from_xyz(position.0, position.1, position.2),
+        ));
+    }
     commands.spawn((
         HomeSceneEntity,
         MenuAssetStatus,
@@ -387,6 +220,36 @@ fn asset_status(
         }
     }
 }
+// Ease the portrait toward the pointer without moving the menu hit targets.
+fn portrait_motion(
+    windows: Query<&Window>,
+    time: Res<Time>,
+    mut cameras: Query<&mut Transform, With<HomeSceneCamera>>,
+) {
+    if crate::game::dev_flag("CSRS_DEBUG") {
+        return;
+    }
+    let Ok(window) = windows.single() else { return };
+    let size = window.size().max(Vec2::ONE);
+    let pointer = window
+        .cursor_position()
+        .map(|p| p / size - 0.5)
+        .unwrap_or_default();
+    let pivot = -0.175 * (size.x / size.y).clamp(1.1, 2.4);
+    let sway = 0.012 * (time.elapsed_secs() * 0.58).sin();
+    let target = Vec3::new(
+        pivot + pointer.x * 0.085 + sway,
+        1.38 - pointer.y * 0.045,
+        1.28,
+    );
+    for mut camera in &mut cameras {
+        camera.translation = camera
+            .translation
+            .lerp(target, 1. - (-5. * time.delta_secs()).exp());
+        camera.look_at(Vec3::new(pivot, 1.36, 0.), Vec3::Y);
+    }
+}
+
 fn fit_camera(windows: Query<&Window>, mut cameras: Query<&mut Projection, With<HomeSceneCamera>>) {
     let Ok(window) = windows.single() else {
         return;

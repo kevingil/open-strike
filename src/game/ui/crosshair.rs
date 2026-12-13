@@ -11,6 +11,9 @@ impl Plugin for CrosshairPlugin {
     }
 }
 fn spawn_crosshair(mut commands: Commands) {
+    if crate::game::dev_flag("CSRS_HIDE_HUD") {
+        return;
+    }
     commands
         .spawn((
             CrosshairRoot,

@@ -40,6 +40,7 @@ enum Item {
 impl Plugin for InventoryTabPlugin {
     fn build(&self, app: &mut App) {
         // Open this view for a native capture without running the menu scenario.
+        #[cfg(any(debug_assertions, feature = "dev-tools"))]
         if std::env::var_os("CSRS_CAPTURE").is_some()
             && std::env::var_os("CSRS_CAPTURE_INVENTORY").is_some()
         {
@@ -73,7 +74,7 @@ fn setup(mut commands: Commands, server: Res<AssetServer>, skins: Res<SkinRegist
                 row_gap: Val::Px(0.),
                 ..page()
             },
-            BackgroundColor(Color::srgba(0.16, 0.19, 0.22, 0.68)),
+            BackgroundColor(BACKDROP),
             GlobalZIndex(150),
         ))
         .with_children(|root| {
@@ -206,8 +207,8 @@ fn setup(mut commands: Commands, server: Res<AssetServer>, skins: Res<SkinRegist
                                         overflow: Overflow::clip(),
                                         ..default()
                                     },
-                                    BackgroundColor(Color::srgba(0.42, 0.45, 0.48, 0.74)),
-                                    BorderColor(Color::srgb(0.46, 0.63, 0.71)),
+                                    BackgroundColor(Color::srgba(0.24, 0.32, 0.39, 0.84)),
+                                    BorderColor(ICE.with_alpha(0.5)),
                                 ))
                                 .with_children(|image| {
                                     let portrait = matches!(item, Item::Character(_));
@@ -228,7 +229,7 @@ fn setup(mut commands: Commands, server: Res<AssetServer>, skins: Res<SkinRegist
                     });
             });
             root.spawn((
-                label("Choose weapons available to buy in Load Out", 13., MUTED),
+                label("Edit your available weapons in Loadout", 13., MUTED),
                 Node {
                     margin: UiRect::axes(Val::VMin(5.), Val::Px(18.)),
                     flex_shrink: 0.,

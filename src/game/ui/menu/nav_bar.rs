@@ -55,14 +55,24 @@ fn setup(mut commands: Commands, server: Res<AssetServer>) {
             BackgroundColor(GLASS),
         ))
         .with_children(|bar| {
+            bar.spawn((
+                ImageNode::new(server.load("generated/ui/strike.png")),
+                Node {
+                    position_type: PositionType::Absolute,
+                    left: Val::Vw(2.),
+                    width: Val::Px(38.4),
+                    height: Val::Px(32.),
+                    ..default()
+                },
+            ));
             for (tab, name) in [
                 (MenuTab::Home, "HOME"),
-                (MenuTab::Inventory, "INVENTORY"),
                 (MenuTab::Play, "PLAY"),
-                (MenuTab::LoadOut, "LOAD OUT"),
+                (MenuTab::LoadOut, "LOADOUT"),
+                (MenuTab::Inventory, "INVENTORY"),
                 (MenuTab::Settings, "SETTINGS"),
             ] {
-                let size = if tab == MenuTab::Play { 26. } else { 17. };
+                let size = 16.;
                 bar.spawn((
                     NavButton(tab),
                     Button,
@@ -87,7 +97,7 @@ fn setup(mut commands: Commands, server: Res<AssetServer>) {
                 Button,
                 Node {
                     position_type: PositionType::Absolute,
-                    left: Val::Px(8.),
+                    right: Val::Px(72.),
                     width: Val::Px(40.),
                     height: Val::Px(40.),
                     align_items: AlignItems::Center,
@@ -102,8 +112,8 @@ fn setup(mut commands: Commands, server: Res<AssetServer>) {
                     ..ImageNode::new(server.load("models/images/icon-shutdown-96.png"))
                 },
                 Node {
-                    width: Val::Px(26.),
-                    height: Val::Px(26.),
+                    width: Val::Px(20.),
+                    height: Val::Px(20.),
                     ..default()
                 },
             ));
@@ -112,7 +122,7 @@ fn setup(mut commands: Commands, server: Res<AssetServer>) {
                 label("Quit Game", 14., WHITE),
                 Node {
                     position_type: PositionType::Absolute,
-                    left: Val::Px(8.),
+                    right: Val::Px(72.),
                     top: Val::Px(HEADER),
                     padding: UiRect::axes(Val::Px(12.), Val::Px(8.)),
                     ..default()
@@ -153,6 +163,7 @@ fn interact_quit(
     }
 }
 fn interact(
+    time: Res<Time>,
     tab: Res<State<MenuTab>>,
     mut next: ResMut<NextState<MenuTab>>,
     mut buttons: Query<(
@@ -167,14 +178,21 @@ fn interact(
             next.set(button.0.clone());
         }
         let active = button.0 == *tab.get();
-        bg.0 = if active {
+        let target = if active {
             GLASS_SELECTED
         } else if *interaction == Interaction::Hovered {
             Color::srgba(1., 1., 1., 0.08)
         } else {
             Color::NONE
         };
-        border.0 = if active { ACCENT } else { Color::NONE };
+        let ease = 1. - (-18. * time.delta_secs()).exp();
+        bg.0 = bg.0.mix(&target, ease);
+        let line = if active {
+            ACCENT
+        } else {
+            ACCENT.with_alpha(0.)
+        };
+        border.0 = border.0.mix(&line, ease);
     }
 }
 fn visibility(state: Res<State<GameState>>, mut roots: Query<&mut Node, With<NavBarClip>>) {

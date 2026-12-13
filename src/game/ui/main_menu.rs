@@ -20,6 +20,8 @@ fn setup_ui_camera(mut commands: Commands) {
     commands.spawn((
         UiCamera,
         Camera2d,
+        #[cfg(not(target_arch = "wasm32"))]
+        Msaa::Off,
         Camera {
             hdr: true,
             order: 100,
