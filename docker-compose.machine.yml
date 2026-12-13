@@ -1,4 +1,4 @@
-# Single-machine stack: hub TCP 7777 + match UDP 27015 in one container.
+# Single-machine stack with separate casual and ranked UDP ports.
 # Local two-service compose stays in docker-compose.yml.
 services:
   stack:
@@ -9,6 +9,7 @@ services:
     ports:
       - "7777:7777"
       - "27015:27015/udp"
+      - "27016:27016/udp"
     environment:
       STRIKE_HUB_DB: /data/hub.db
       STRIKE_HUB_LISTEN: 0.0.0.0:7777

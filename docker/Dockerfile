@@ -13,7 +13,7 @@ RUN rustup show
 
 FROM toolchain AS hub-build
 COPY Cargo.toml Cargo.lock ./
-COPY crates/strike-hub ./crates/strike-hub
+COPY crates ./crates
 COPY src ./src
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/src/target \
@@ -38,9 +38,10 @@ CMD ["./strike-hub"]
 
 FROM toolchain AS server-build
 COPY Cargo.toml Cargo.lock ./
-COPY crates/strike-hub ./crates/strike-hub
+COPY crates ./crates
 COPY src ./src
 COPY assets/audio/generated/catalog.ron ./assets/audio/generated/catalog.ron
+COPY assets/config/equipment.json ./assets/config/equipment.json
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/src/target \
     cargo build --locked --release --bin open-strike-server --no-default-features \
@@ -86,11 +87,12 @@ ENV STRIKE_HUB_DB=/data/hub.db \
     STRIKE_SERVER_HOST=127.0.0.1 \
     STRIKE_SERVER_BIND=0.0.0.0 \
     STRIKE_SERVER_PORT=27015 \
+    STRIKE_RANKED_BIN=/app/open-strike-server \
     WGPU_BACKEND=vulkan \
     WGPU_POWER_PREF=low \
     XDG_RUNTIME_DIR=/tmp
 EXPOSE 7777/tcp
-EXPOSE 27015/udp
+EXPOSE 27015/udp 27016/udp
 VOLUME /data
 HEALTHCHECK --interval=5s --timeout=3s --start-period=10s --retries=12 \
     CMD curl -fsS http://127.0.0.1:7777/v1/health >/dev/null

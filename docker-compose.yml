@@ -4,10 +4,12 @@ services:
     build:
       context: .
       dockerfile: docker/Dockerfile
-      target: hub
+      target: stack
     ports:
       - "7777:7777"
+      - "27016:27016/udp"
     environment:
+      STRIKE_STACK_SERVER: "0"
       STRIKE_HUB_DB: /data/hub.db
       STRIKE_HUB_LISTEN: 0.0.0.0:7777
       STRIKE_HUB_NAME: Open Strike Hub

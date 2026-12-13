@@ -1,4 +1,4 @@
-# One Fly Machine: hub HTTP on TCP 7777, match server on UDP 27015.
+# One Fly Machine with the hub, casual server and a dedicated ranked port.
 # Allocate a dedicated IPv4, then set STRIKE_SERVER_HOST to that address:
 #   fly ips allocate-v4
 #   fly secrets set STRIKE_SERVER_KEY=change-me STRIKE_SERVER_HOST=<dedicated-ipv4>
@@ -55,6 +55,16 @@ primary_region = "iad"
 
   [[services.ports]]
     port = 27015
+
+[[services]]
+  internal_port = 27016
+  protocol = "udp"
+  auto_stop_machines = "off"
+  auto_start_machines = true
+  min_machines_running = 1
+
+  [[services.ports]]
+    port = 27016
 
 [[vm]]
   memory = "4gb"
