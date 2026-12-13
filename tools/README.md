@@ -249,6 +249,20 @@ The stack hosts one ranked match at a time by default. Set `STRIKE_RANKED_BIN` t
 
 The design draws on [Valve's team balance goal](https://blog.counter-strike.net/2012/10/5565/), [Riot's distinction between matchmaking skill and displayed rank](https://playvalorant.com/en-us/news/dev/ask-valorant-rank-rating-edition/) and [wait-based search expansion](https://docs.aws.amazon.com/gameliftservers/latest/flexmatchguide/match-rulesets-components-expansion.html). Open Strike calculates ratings locally. The formula and queue settings are specific to this project.
 
+#### Where the ranked rules live
+
+The hub owns the queue and ratings. The game server receives a match assignment and checks each ticket with the hub to learn the player’s team. It never needs a player’s rating.
+
+| Responsibility | Code | Boundary |
+| --- | --- | --- |
+| Search | [Queue](../crates/strike-hub/src/ranked/queue.rs) | Queue entries track wait time, map vote and pre-match Elo. Each search keeps its own limit. |
+| Team and map selection | [Lobby](../crates/strike-hub/src/ranked/lobby.rs) | A full group of ten produces two teams of five. Map votes are independent of team assignments. |
+| Server allocation | [Ranked lifecycle](../crates/strike-hub/src/ranked.rs) | Reserve a free port and start a process before removing players from the queue. Cancelling before the first ticket restores the other nine searches with their original wait times. |
+| Match play | [Server](../src/game/net/server.rs) and [rounds](../src/game/matchplay/rounds.rs) | Run the match and report the result for each account. |
+| Result checks | [API](../crates/strike-hub/src/ranked/api.rs) and [results](../crates/strike-hub/src/ranked/results.rs) | Authenticate the assigned server, match the report to the roster and verify a single winning team. |
+| Skill calculation | [Elo](../crates/strike-hub/src/ranked/rating.rs) | Compute changes from team assignments, pre-match ratings, winner and any forfeit. |
+| Durable history | [SQLite](../crates/strike-hub/src/ranked/store.rs) | Verify consumed tickets and commit all ten players’ stats and ratings together. |
+
 ### LAN / public hub
 
 Upgrade the hub, match servers and native clients together for protocol v3. Remote clients require HTTPS. For a hub that terminates TLS directly, replace the example hostname, certificate paths and advertised IPv4 address below.

@@ -110,37 +110,19 @@ flowchart LR
 
 ### Skill Based Ranked Match Making
 
-**Competitive is the only ranked mode.** Ten players compete in 5v5 T vs CT plant-and-defuse rounds. Teams switch sides after six rounds. The first team to reach seven rounds with a two-round lead wins, with overtime if needed.
+**Only 5v5 Competitive is ranked.** The hub uses hidden Elo to find ten human players, then compares all 252 ways to put five on one side. It picks the split with the closest team averages. Map votes decide where the match runs.
 
-The hub uses each player’s hidden Elo to find a match. The gap between the highest and lowest ratings in the lobby must fit every player’s search limit.
+[![Ranked matchmaking from saved Elo through lobby selection, the dedicated game server, result verification and rating updates](docs/ranked-matchmaking.svg)](docs/ranked-matchmaking.svg)
 
-```mermaid
-flowchart TD
-    Q["Queue with saved Elo<br/>New players start at 1500<br/>Initial gap limit · 100 Elo"]
-    F{"10 players within<br/>everyone’s limit?"}
-    W["Keep searching<br/>+50 Elo every 10 seconds<br/>Limit caps at 400 Elo"]
-    B["Compare 252 ways to split<br/>the lobby into two teams<br/>Pick the closest averages"]
-    M["Play 5v5 on the map<br/>with the most votes"]
-    U["Compare the result with<br/>the expected win chance<br/>from both team averages"]
-    S[("Save all 10 Elo updates")]
+The game server runs the T vs CT rounds and reports who won. The hub checks the result against the reserved seats before updating Elo. The next search uses each player’s new rating.
 
-    Q --> F
-    F -->|No| W --> F
-    F -->|Yes| B --> M
-    M -->|Verified result| U --> S
-    S -.->|Next match| Q
+| Match outcome | Effect on Elo |
+| --- | --- |
+| Both teams finish | An even matchup is worth 16 points per player. An upset is worth more. Individual kills have no effect. |
+| A player leaves after the start | The leaver takes the loss. Their teammates keep their ratings. The winners split the gain. |
+| The lobby never fills or the result fails verification | Everyone keeps their rating. |
 
-    classDef search fill:#192c3a,stroke:#55dace,color:#ffffff
-    classDef match fill:#352327,stroke:#ff6048,color:#ffffff
-    classDef rating fill:#222936,stroke:#8995ac,color:#ffffff
-    class Q,F,W search
-    class B,M match
-    class U,S rating
-```
-
-For example, when two equally rated teams finish a match, each winner gains 16 Elo and each loser drops 16. An upset moves ratings more. Individual kills do not affect Elo.
-
-Only ranked match results change Elo. Team Deathmatch, Free for All, friend joins and local games never affect it. Recorded Elo is visible only in developer mode. See [rating calculations and server settings](tools/README.md#ranked-matchmaking).
+Team Deathmatch, Free for All, friend joins and local games are unrated. Only developer mode shows recorded Elo. [See the math and implementation](tools/README.md#ranked-matchmaking).
 
 ## License and attributions
 
