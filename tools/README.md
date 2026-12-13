@@ -337,8 +337,10 @@ Run these commands from the repository root on a desktop with a GPU. They use th
   CSRS_TELEMETRY=1 CSRS_MAP=inferno CSRS_MODE=wingman \
     CSRS_CAPTURE="$out/timings.png" cargo run --locked --bin open-strike
 
-  CSRS_TELEMETRY=1 CSRS_MAP=mirage CSRS_MODE=tdm CSRS_OBSERVER=mirage-mid \
-    CSRS_HIDE_HUD=1 CSRS_CAPTURE="$out/mirage.png" cargo run --locked --bin open-strike
+  RUST_LOG=open_strike::game::debug=info CSRS_TELEMETRY=1 CSRS_MAP=mirage \
+    CSRS_MODE=tdm CSRS_OBSERVER=mirage-mid CSRS_HIDE_HUD=1 \
+    CSRS_CAPTURE_AT=14 CSRS_EXIT_AFTER=16 CSRS_CAPTURE="$out/mirage.png" \
+    cargo run --locked --bin open-strike >"$out/mirage.log" 2>&1
 
   CSRS_DEMO=1 CSRS_MAP=warehouse CSRS_OBSERVER=side CSRS_HIDE_HUD=1 \
     CSRS_WEAPON_CAPTURE="$out/frames" CSRS_CAPTURE_AT=10 CSRS_EXIT_AFTER=12 \
@@ -346,7 +348,11 @@ Run these commands from the repository root on a desktop with a GPU. They use th
 )
 ```
 
-The [gallery](../README.md#dev-tools) uses `frames/removed.png` from the scripted sequence. Compare the same filename across runs to check a pose. For map changes, keep the observer name and resolution fixed. Actor positions and frame times can vary. If the map is still loading when the screenshot is taken, increase both `CSRS_CAPTURE_AT` and `CSRS_EXIT_AFTER`.
+To follow the [agent review loop](../README.md#dev-tools), keep the first output directory as the baseline. Run the same commands after a change. Each run creates a separate directory.
+
+- Compare `mirage.png` across runs for lighting and geometry changes. The camera stays fixed, but actors can move.
+- Check the `Frame timing` line in each `mirage.log` for the sample count, median (p50) and 95th percentile (p95). If the scene is still loading or there are too few samples, increase both `CSRS_CAPTURE_AT` and `CSRS_EXIT_AFTER` for both runs.
+- Compare the same animation phase across runs. The gallery uses `frames/removed.png` from the scripted sequence.
 
 ### Capture the README walkthrough
 

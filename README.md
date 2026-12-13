@@ -43,7 +43,9 @@ The catalog includes 33 guns and seven knives. First-person arms and third-perso
 
 ## Dev Tools
 
-Agents can launch a scene, replay a short action sequence and save screenshots directly from the game. Keeping the camera and animation timing fixed makes it easier to compare two revisions.
+An agent runs the same scene before and after a change. The game saves screenshots and logs frame times so the agent can check visual changes and performance together.
+
+[![Agent review loop. Fix the camera and capture time, run the native game, compare the PNG and timing log with the baseline, then revise and rerun or share the results.](docs/dev-tools-loop.svg)](docs/dev-tools-loop.svg)
 
 | Scene inspector | Live telemetry |
 | :---: | :---: |
