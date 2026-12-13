@@ -319,6 +319,35 @@ CSRS_AUTOSTART=1 CSRS_LIFECYCLE=1 CSRS_CAPTURE=/tmp/lifecycle.png CSRS_EXIT_AFTE
 
 `CSRS_BOT_PLAYER=1` lets the normal bot controller drive the local actor for a full-match walkthrough. `CSRS_MATCH_SECONDS` and `CSRS_SCORE_LIMIT` shorten that walkthrough. `CSRS_INVALID_ASSET=1` deliberately requests a missing required asset; `CSRS_FAILURE_RECOVERY=1` replaces that diagnostic reference and retries. `CSRS_DEBUG=1` enables scene inspection, animation selection and color grading. Set `CSRS_OBSERVER=1` for a third-person preview or `CSRS_OBSERVER=crew` to follow the rescue objective. Both hide the first-person overlay.
 
+### Reproduce the Dev Tools gallery
+
+Run these commands from the repository root on a desktop with a GPU. They use the native screenshot API and an isolated local profile. Each run exits after saving its capture.
+
+```sh
+(
+  out=$(mktemp -d)
+  mkdir -p "$out/frames"
+  echo "Saving captures in $out"
+  export STRIKE_LOCAL_DB="$out/dev.db" CSRS_WIDTH=1280 CSRS_HEIGHT=720
+
+  CSRS_DEBUG=1 CSRS_CAPTURE_AT=4 CSRS_EXIT_AFTER=6 \
+    CSRS_CAPTURE="$out/inspector.png" cargo run --locked --bin open-strike
+
+  export CSRS_AUTOSTART=1 CSRS_CAPTURE_AT=6 CSRS_EXIT_AFTER=8
+  CSRS_TELEMETRY=1 CSRS_MAP=inferno CSRS_MODE=wingman \
+    CSRS_CAPTURE="$out/timings.png" cargo run --locked --bin open-strike
+
+  CSRS_TELEMETRY=1 CSRS_MAP=mirage CSRS_MODE=tdm CSRS_OBSERVER=mirage-mid \
+    CSRS_HIDE_HUD=1 CSRS_CAPTURE="$out/mirage.png" cargo run --locked --bin open-strike
+
+  CSRS_DEMO=1 CSRS_MAP=warehouse CSRS_OBSERVER=side CSRS_HIDE_HUD=1 \
+    CSRS_WEAPON_CAPTURE="$out/frames" CSRS_CAPTURE_AT=10 CSRS_EXIT_AFTER=12 \
+    CSRS_CAPTURE="$out/side.png" cargo run --locked --bin open-strike
+)
+```
+
+The [gallery](../README.md#dev-tools) uses `frames/removed.png` from the scripted sequence. Compare the same filename across runs to check a pose. For map changes, keep the observer name and resolution fixed. Actor positions and frame times can vary. If the map is still loading when the screenshot is taken, increase both `CSRS_CAPTURE_AT` and `CSRS_EXIT_AFTER`.
+
 ### Capture the README walkthrough
 
 The existing menu scenario walks through Home, Inventory, Load Out, map selection,

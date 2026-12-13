@@ -41,6 +41,22 @@ The catalog includes 33 guns and seven knives. First-person arms and third-perso
 
 [Compare first-person and third-person poses](docs/screenshots/pose-comparison.jpg)
 
+## Dev Tools
+
+Agents can launch a scene, replay a short action sequence and save screenshots directly from the game. Keeping the camera and animation timing fixed makes it easier to compare two revisions.
+
+| Scene inspector | Live telemetry |
+| :---: | :---: |
+| [![Home scene inspector showing character transforms, animation selection and color grading](docs/screenshots/dev-scene-inspector.png)](docs/screenshots/dev-scene-inspector.png) | [![Inferno Wingman showing frame timings, actor count and navigation nodes](docs/screenshots/dev-frame-timings.png)](docs/screenshots/dev-frame-timings.png) |
+| Inspect character poses and color grading. | Check frame times and actor counts. |
+| **Fixed camera** | **Animation capture** |
+| [![Mirage Mid captured from the fixed observer camera with telemetry enabled](docs/screenshots/dev-mirage-camera.png)](docs/screenshots/dev-mirage-camera.png) | [![Side view of a scripted animation frame in the Warehouse](docs/screenshots/dev-animation-frame.png)](docs/screenshots/dev-animation-frame.png) |
+| Compare map edits from one viewpoint. | Check hand placement frame by frame. |
+
+Native debug builds include these tools. Release builds omit them unless you enable `--features dev-tools`.
+
+[Reproduce these captures](tools/README.md#reproduce-the-dev-tools-gallery) · [Review the full animation catalog](tools/README.md#animation-review)
+
 ## Run it yourself
 
 Install Rust with [rustup](https://rustup.rs/) and [Git LFS](https://git-lfs.com/). The native client needs a GPU and a desktop window. Local matches work without an account or server.
@@ -108,19 +124,21 @@ flowchart LR
 
 [Hosting and Docker](tools/README.md#online-play) · [Browser client](tools/README.md#browser-client) · [Development guide](tools/README.md)
 
-### Skill Based Ranked Match Making
+### Basic Ranked Match Making
 
-**Only 5v5 Competitive is ranked.** The hub uses hidden Elo to find ten human players, then compares all 252 ways to put five on one side. It picks the split with the closest team averages. Map votes decide where the match runs.
+**Only 5v5 Competitive is ranked.** Each account starts at 1500 Elo. The hub finds ten human players whose ratings fit everyone’s search limit. It compares all 252 ways to assign five players to one side and chooses the split with the closest team averages. Players vote on the map.
 
-[![Ranked matchmaking from saved Elo through lobby selection, the dedicated game server, result verification and rating updates](docs/ranked-matchmaking.svg)](docs/ranked-matchmaking.svg)
+In this example, the highest and lowest ratings are 200 points apart. Once everyone has waited 20 seconds, that gap fits the search limit.
 
-The game server runs the T vs CT rounds and reports who won. The hub checks the result against the reserved seats before updating Elo. The next search uses each player’s new rating.
+[![A 200-point spread produces two teams averaging 1500 Elo. Red wins 7–4, so each Red player gains 16 points and each Blue player loses 16.](docs/basic-ranked-flow.svg)](docs/basic-ranked-flow.svg)
+
+The game server runs the T vs CT plant-and-defuse rounds. The hub verifies the result against the reserved seats and saves all ten ratings together for the next search.
 
 | Match outcome | Effect on Elo |
 | --- | --- |
-| Both teams finish | An even matchup is worth 16 points per player. An upset is worth more. Individual kills have no effect. |
+| Both teams finish | Winners gain as much as losers lose. Upsets are worth more than expected wins. |
 | A player leaves after the start | The leaver takes the loss. Their teammates keep their ratings. The winners split the gain. |
-| The lobby never fills or the result fails verification | Everyone keeps their rating. |
+| Incomplete lobby or invalid result | Everyone keeps their rating. |
 
 Team Deathmatch, Free for All, friend joins and local games are unrated. Only developer mode shows recorded Elo. [See the math and implementation](tools/README.md#ranked-matchmaking).
 
