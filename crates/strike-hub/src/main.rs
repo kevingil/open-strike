@@ -824,7 +824,7 @@ async fn server_register(
 ) -> Result<Json<Value>, HubError> {
     require_server_key(&hub, &body.server_id, &body.key)?;
     let valid = if body.server_id.starts_with("ranked-") {
-        body.mode == "competitive" && body.max_players == 10
+        body.mode == ranked::MODE && body.max_players as usize == ranked::SEATS
     } else {
         matches!(body.mode.as_str(), "dm" | "tdm")
     };
