@@ -359,6 +359,8 @@ fn apply_snapshot(
         return;
     };
     let mine = net.my_net_id();
+    // The server keeps the clock at zero until all ranked seats are ready.
+    session.waiting = snapshot.elapsed == 0.;
     session.elapsed = snapshot.elapsed;
     session.score = snapshot.score;
     let mut seen: Vec<u32> = Vec::with_capacity(snapshot.actors.len());
@@ -385,6 +387,10 @@ fn apply_snapshot(
             actor.respawn_remaining = state.respawn_remaining;
             actor.protection_remaining = state.protection_remaining;
             actor.team = state.team;
+            if session.waiting {
+                transform.translation = state.position;
+                velocity.linvel = Vec3::ZERO;
+            }
             if actor.respawn_seq != state.respawn_seq {
                 actor.respawn_seq = state.respawn_seq;
                 transform.translation = state.position;

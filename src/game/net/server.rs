@@ -25,6 +25,7 @@ use std::{
 #[derive(Resource, Clone, Debug)]
 pub struct ServerArgs {
     pub hub: Option<String>,
+    ranked: bool,
     pub server_id: String,
     pub port: u16,
     pub advertise: String,
@@ -51,6 +52,7 @@ impl ServerArgs {
             .unwrap_or(27015);
         Self {
             hub: value("--hub"),
+            ranked: args.iter().any(|s| s == "--ranked"),
             server_id: value("--server-id").unwrap_or_else(|| format!("srv-{port}")),
             port,
             advertise: value("--advertise").unwrap_or_else(|| "127.0.0.1".into()),
@@ -102,6 +104,9 @@ pub struct ServerNet {
     buffer: Vec<u8>,
     finished_at: Option<f64>,
     reported: bool,
+    last_report: Option<f64>,
+    live: bool,
+    departed: Vec<(i64, Team, u32, u32)>,
 }
 
 impl ServerNet {
@@ -136,7 +141,7 @@ impl Plugin for NetServerPlugin {
             .add_systems(OnEnter(GameState::Playing), spawn_bots)
             .add_systems(
                 FixedUpdate,
-                (receive, spawn_pending_remotes)
+                (receive, spawn_pending_remotes, ranked_ready)
                     .chain()
                     .in_set(SimulationSet::Intent)
                     .run_if(in_state(GameState::Playing)),
@@ -173,6 +178,10 @@ fn start(
     mut config: ResMut<GameConfig>,
     mut next: ResMut<NextState<GameState>>,
 ) {
+    if args.ranked && (args.hub.is_none() || args.bots != 0 || args.max_players < 2) {
+        error!("Ranked requires a hub and human players only");
+        std::process::exit(2);
+    }
     if !args.mode.online() {
         error!(
             "{} is local only. Use --mode dm or --mode tdm.",
@@ -209,6 +218,9 @@ fn start(
         buffer: vec![0; MAX_DATAGRAM],
         finished_at: None,
         reported: false,
+        last_report: None,
+        live: !args.ranked,
+        departed: Vec::new(),
     });
     if let Some(hub) = &args.hub {
         let body = serde_json::json!({
@@ -218,7 +230,12 @@ fn start(
         #[cfg(not(target_arch = "wasm32"))]
         match ureq::post(&format!("{hub}/v1/servers/register")).send_json(body) {
             Ok(_) => info!("registered with hub {hub}"),
-            Err(e) => error!("hub registration failed: {e}"),
+            Err(e) => {
+                error!("hub registration failed: {e}");
+                if args.ranked {
+                    std::process::exit(2);
+                }
+            }
         }
         #[cfg(target_arch = "wasm32")]
         {
@@ -301,10 +318,10 @@ pub struct RemotePlayer {
     pub addr: SocketAddr,
 }
 
-fn verify_ticket(args: &ServerArgs, ticket: &str) -> Result<(i64, String), String> {
+fn verify_ticket(args: &ServerArgs, ticket: &str) -> Result<(i64, String, Option<Team>), String> {
     let Some(hub) = &args.hub else {
         // Without a hub the ticket is the display name (LAN / development).
-        return Ok((0, ticket.chars().take(20).collect()));
+        return Ok((0, ticket.chars().take(20).collect(), None));
     };
     #[cfg(not(target_arch = "wasm32"))]
     {
@@ -316,6 +333,15 @@ fn verify_ticket(args: &ServerArgs, ticket: &str) -> Result<(i64, String), Strin
         .map_err(|e| format!("ticket rejected: {e}"))?;
         let value: serde_json::Value = response.into_json().map_err(|e| e.to_string())?;
         let account = &value["account"];
+        let assigned = if args.ranked {
+            Some(match value["team"].as_u64() {
+                Some(0) => Team::Attacker,
+                Some(1) => Team::Defender,
+                _ => return Err("No ranked seat".into()),
+            })
+        } else {
+            None
+        };
         Ok((
             account["id"].as_i64().unwrap_or(0),
             account["display_name"]
@@ -323,6 +349,7 @@ fn verify_ticket(args: &ServerArgs, ticket: &str) -> Result<(i64, String), Strin
                 .or(account["username"].as_str())
                 .unwrap_or("PLAYER")
                 .to_string(),
+            assigned,
         ))
     }
     #[cfg(target_arch = "wasm32")]
@@ -358,10 +385,16 @@ fn receive(
     time: Res<Time<bevy::time::Real>>,
     mut commands: Commands,
     bots: Query<&Combatant, With<BotController>>,
+    actors: Query<&Combatant>,
+    session: Res<MatchSession>,
     models: Query<(Entity, &PlayerModel)>,
 ) {
+    if !session.result.is_empty() {
+        return;
+    }
     let net = &mut *net;
     let now = time.elapsed_secs_f64();
+    let mut departed = Vec::new();
     loop {
         let (len, addr) = match net.socket.recv_from(&mut net.buffer) {
             Ok(r) => r,
@@ -405,7 +438,7 @@ fn receive(
                     continue;
                 }
                 match verify_ticket(&args, &ticket) {
-                    Ok((account_id, display)) => {
+                    Ok((account_id, display, assigned)) => {
                         let net_id = net.allocate_net_id();
                         let slot = net.next_slot;
                         net.next_slot += 1;
@@ -418,11 +451,11 @@ fn receive(
                         {
                             counts[team.index()] += 1;
                         }
-                        let team = if counts[0] <= counts[1] {
+                        let team = assigned.unwrap_or(if counts[0] <= counts[1] {
                             Team::Attacker
                         } else {
                             Team::Defender
-                        };
+                        });
                         let (primary, melee) = decode::<(ClientMessage, [KitCodes; 2])>(&bytes)
                             .map(|(_, kits)| kits[team.index()])
                             .unwrap_or_else(|| {
@@ -490,28 +523,77 @@ fn receive(
                     conn.last_seen = now;
                 }
             }
-            ClientMessage::Leave => {
-                if let Some(conn) = net.clients.remove(&addr) {
-                    info!("{} left", conn.name);
-                    despawn_remote(&mut commands, &conn, &models);
-                    net.push_event(NetEvent::Left { name: conn.name });
-                }
-            }
+            ClientMessage::Leave => departed.push(addr),
         }
     }
-    // Timeouts.
-    let stale: Vec<SocketAddr> = net
-        .clients
-        .iter()
-        .filter(|(_, c)| now - c.last_seen > CLIENT_TIMEOUT_SECS as f64)
-        .map(|(a, _)| *a)
-        .collect();
-    for addr in stale {
-        if let Some(conn) = net.clients.remove(&addr) {
-            info!("{} timed out", conn.name);
-            despawn_remote(&mut commands, &conn, &models);
-            net.push_event(NetEvent::Left { name: conn.name });
+    departed.extend(
+        net.clients
+            .iter()
+            .filter(|(_, c)| now - c.last_seen > CLIENT_TIMEOUT_SECS as f64)
+            .map(|(addr, _)| *addr),
+    );
+    for addr in departed {
+        let Some(conn) = net.clients.remove(&addr) else {
+            continue;
+        };
+        if args.ranked {
+            let (kills, deaths) = conn
+                .entity
+                .and_then(|e| actors.get(e).ok())
+                .map(|a| (a.kills, a.deaths))
+                .unwrap_or_default();
+            net.departed
+                .push((conn.account_id, conn.team, kills, deaths));
         }
+        info!("{} left or timed out", conn.name);
+        despawn_remote(&mut commands, &conn, &models);
+        net.push_event(NetEvent::Left { name: conn.name });
+        if args.ranked && (args.mode.teams() || net.clients.len() <= 1) {
+            break;
+        }
+    }
+}
+
+// Keep sending snapshots while maps load, but start scoring only after every
+// reserved player has actually sent an input. A failed warmup costs no Elo.
+fn ranked_ready(
+    args: Res<ServerArgs>,
+    mut net: ResMut<ServerNet>,
+    time: Res<Time<bevy::time::Real>>,
+    mut session: ResMut<MatchSession>,
+    mut next: ResMut<NextState<GameState>>,
+) {
+    if !args.ranked || !session.result.is_empty() {
+        return;
+    }
+    if !net.live {
+        net.live = net.clients.len() == args.max_players
+            && net
+                .clients
+                .values()
+                .all(|c| c.entity.is_some() && c.latest.is_some());
+        session.waiting = !net.live;
+        if !net.live && (!net.departed.is_empty() || time.elapsed_secs() > 90.) {
+            session.result = "RANKED CANCELLED • INCOMPLETE LOBBY".into();
+            next.set(GameState::Finished);
+        }
+        return;
+    }
+    if let Some(&(_, team, ..)) = net.departed.first() {
+        if args.mode.teams() {
+            session.result = if team == Team::Attacker {
+                "DEFENDERS WIN BY FORFEIT"
+            } else {
+                "ATTACKERS WIN BY FORFEIT"
+            }
+            .into();
+        } else if net.clients.len() == 1 {
+            let winner = net.clients.values().next().unwrap();
+            session.result = format!("{} WINS BY FORFEIT", winner.name);
+        } else {
+            return;
+        }
+        next.set(GameState::Finished);
     }
 }
 
@@ -634,6 +716,9 @@ fn apply_remote_inputs(
         &mut ActorIntent,
     )>,
 ) {
+    if !net.live {
+        return;
+    }
     for (
         remote,
         actor,
@@ -787,7 +872,7 @@ fn heartbeat(
     }
     let Some(hub) = &args.hub else { return };
     let phase = match state.get() {
-        GameState::Playing => "live",
+        GameState::Playing if net.live => "live",
         GameState::Finished => "finished",
         _ => "warmup",
     };
@@ -827,11 +912,12 @@ fn finished(
     for addr in net.clients.keys() {
         let _ = net.socket.send_to(&bytes, *addr);
     }
-    if !net.reported {
+    if net.live && !net.reported && net.last_report.is_none_or(|t| now - t >= 2.) {
+        net.last_report = Some(now);
         net.reported = true;
         info!("match finished: {}", session.result);
         if let Some(hub) = &args.hub {
-            let results: Vec<serde_json::Value> = actors
+            let mut results: Vec<serde_json::Value> = actors
                 .iter()
                 .filter_map(|(entity, actor, remote)| {
                     let addr = remote.addr;
@@ -839,15 +925,30 @@ fn finished(
                     (conn.account_id != 0).then(|| {
                         serde_json::json!({
                             "account_id": conn.account_id, "kills": actor.kills, "deaths": actor.deaths,
-                            "won": session.won(entity, actor.team),
+                            "won": if args.mode.teams() && !net.departed.is_empty() {
+                                actor.team != net.departed[0].1
+                            } else {
+                                session.won(entity, actor.team) || (args.ranked && net.clients.len() == 1)
+                            },
                         })
                     })
                 })
                 .collect();
+            results.extend(net.departed.iter().map(|(id, _, kills, deaths)| {
+                serde_json::json!({
+                    "account_id": id,"kills":kills,"deaths":deaths,"won":false,"left":true
+                })
+            }));
             let body = serde_json::json!({ "key": args.key, "results": results });
             #[cfg(not(target_arch = "wasm32"))]
-            let _ =
-                ureq::post(&format!("{hub}/v1/servers/{}/report", args.server_id)).send_json(body);
+            if let Err(error) = ureq::post(&format!("{hub}/v1/servers/{}/report", args.server_id))
+                .timeout(Duration::from_secs(2))
+                .send_json(body)
+            {
+                warn!("result report failed: {error}");
+                // Ranked reports are idempotent.
+                net.reported = !args.ranked;
+            }
             #[cfg(target_arch = "wasm32")]
             let _ = (hub, body);
         }

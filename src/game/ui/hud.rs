@@ -455,6 +455,7 @@ fn update(
                     };
                     format!("{:02}:{:02}", seconds / 60, seconds % 60)
                 }
+                Label::Score if session.waiting => "WAITING FOR PLAYERS".into(),
                 Label::Score => match config.mode {
                     GameMode::Freemode => format!("STREAK   {}", session.practice_streak),
                     GameMode::Deathmatch => {
