@@ -4,14 +4,17 @@ services:
     build:
       context: .
       dockerfile: docker/Dockerfile
-      target: hub
+      target: stack
     ports:
-      - "7777:7777"
+      - "127.0.0.1:7777:7777"
+      - "27016:27016/udp"
     environment:
+      STRIKE_STACK_SERVER: "0"
       STRIKE_HUB_DB: /data/hub.db
       STRIKE_HUB_LISTEN: 0.0.0.0:7777
       STRIKE_HUB_NAME: Open Strike Hub
-      STRIKE_SERVER_KEY: ${STRIKE_SERVER_KEY:-dev}
+      STRIKE_SERVER_KEY: ${STRIKE_SERVER_KEY:?Set STRIKE_SERVER_KEY for both containers}
+      STRIKE_PRIVATE_HTTP: "1"
     volumes:
       - hub-data:/data
     restart: unless-stopped
@@ -25,7 +28,8 @@ services:
     ports:
       - "27015:27015/udp"
     environment:
-      STRIKE_SERVER_KEY: ${STRIKE_SERVER_KEY:-dev}
+      STRIKE_SERVER_KEY: ${STRIKE_SERVER_KEY:?Set STRIKE_SERVER_KEY for both containers}
+      STRIKE_PRIVATE_HTTP: "1"
       XDG_RUNTIME_DIR: /tmp
     command:
       - ./open-strike-server

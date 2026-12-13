@@ -44,6 +44,10 @@ bincode = "1.3"
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 ureq = { version = "2", features = ["json"] }
+url = "2"
+quinn = { version = "0.11", default-features = false, features = ["runtime-tokio", "rustls-ring"] }
+rcgen = "0.13"
+tokio = { version = "1", features = ["rt-multi-thread", "time", "sync"] }
 rusqlite = { version = "0.32", features = ["bundled"] }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]

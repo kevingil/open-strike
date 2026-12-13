@@ -1,0 +1,104 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="455" viewBox="0 0 1200 455" role="img" aria-labelledby="title description">
+  <title id="title">Native dev tools and the agent review loop</title>
+  <desc id="description">An agent fixes the map, camera, resolution and capture time. The native game runs the scene, renders a PNG and logs frame timings. The agent compares those outputs with a baseline. If the change needs work, the agent edits code or assets and repeats the same run. Otherwise the agent shares the evidence for review.</desc>
+  <defs>
+    <style>
+      text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif; fill: #f3f6fa }
+      .stage { font-size: 16px; font-weight: 650; letter-spacing: 2px; fill: #9cabbc }
+      .head { font-size: 27px; font-weight: 650; letter-spacing: -.5px }
+      .note { font-size: 19px; fill: #bfcbda }
+      .code { font: 17px Menlo, Consolas, monospace; fill: #cfdae5 }
+      .mint { fill: #61dfcd }
+      .blue { fill: #91beff }
+      .line { stroke: #303e4e; fill: none; stroke-width: 1.5 }
+      .action { font-size: 19px; font-weight: 600 }
+    </style>
+    <g id="next" fill="none" stroke="#8296aa" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M0 0h48m-7-6 7 6-7 6"/>
+    </g>
+    <clipPath id="viewport"><rect width="316" height="144" rx="7"/></clipPath>
+    <linearGradient id="sky" x2="0" y2="1">
+      <stop stop-color="#48769b"/><stop offset="1" stop-color="#c6dbe2"/>
+    </linearGradient>
+    <g id="arch">
+      <path d="M0 45V18Q0 4 15 0Q30 4 30 18V45" fill="#504d57" stroke="#f0d0a0" stroke-width="4"/>
+      <path d="M4 45V21Q4 9 16 6Q9 13 10 21V45" fill="#2c3443"/>
+    </g>
+    <g id="window"><rect width="10" height="17" fill="#3f5363"/><path d="M-2 17H12" stroke="#f2d8ae" stroke-width="3"/></g>
+  </defs>
+  <rect x="1" y="1" width="1198" height="453" rx="14" fill="#101720" stroke="#303b48" stroke-width="2"/>
+  <path class="line" d="M405 75V333M795 75V333"/>
+  <use href="#next" x="345" y="42"/>
+  <use href="#next" x="735" y="42"/>
+
+  <g transform="translate(36 0)">
+    <text class="stage" y="48"><tspan class="mint">01</tspan><tspan dx="14">AGENT</tspan></text>
+    <text class="head" y="93">Set up the run</text>
+    <rect y="122" width="332" height="144" rx="7" fill="#0a1018" stroke="#354556"/>
+    <text class="code" x="16" y="153">CSRS_MAP=<tspan class="mint">mirage</tspan></text>
+    <text class="code" x="16" y="182">CSRS_OBSERVER=<tspan class="mint">mirage-mid</tspan></text>
+    <text class="code" x="16" y="211">CSRS_TELEMETRY=<tspan class="mint">1</tspan></text>
+    <text class="code" x="16" y="240">CSRS_CAPTURE_AT=<tspan class="mint">14</tspan></text>
+    <text class="note" y="303">Keep the camera, resolution</text>
+    <text class="note" y="329">and capture time fixed.</text>
+  </g>
+
+  <g transform="translate(442 0)">
+    <text class="stage" y="48"><tspan class="mint">02</tspan><tspan dx="14">NATIVE GAME</tspan></text>
+    <text class="head" y="93">Render the scene</text>
+    <!-- Schematic of the observer view and performance overlay. -->
+    <g transform="translate(0 122)" clip-path="url(#viewport)">
+      <rect width="316" height="144" fill="url(#sky)"/>
+      <circle cx="192" cy="32" r="12" fill="#f9e1bb"/>
+      <path d="M0 54H86V39H125V63H150V50H200V67H316V144H0Z" fill="#89959d"/>
+      <path d="M0 88H85V73H154V81H273V64H316V144H0Z" fill="#b09889"/>
+      <path d="M119 74V15H151V74" fill="#deb58a"/>
+      <path d="M151 15H163V74H151" fill="#996e58"/>
+      <path d="M116 13H165V19H116Z" fill="#f3d3a5"/>
+      <use href="#window" x="130" y="27"/>
+      <path d="M48 73H248V130H48Z" fill="#c49674"/>
+      <path d="M48 71H248" stroke="#f4d4a5" stroke-width="6"/>
+      <use href="#arch" x="105" y="82"/><use href="#arch" x="150" y="82"/><use href="#arch" x="195" y="82"/>
+      <path d="M0 6L63 29V140H0Z" fill="#dda978"/>
+      <path d="M63 29L91 24V126L63 141Z" fill="#9e6c55"/>
+      <path d="M0 48L63 62V112L0 120Z" fill="#46788b"/>
+      <path d="M0 43L64 58 58 67 0 55Z" fill="#efd2a3"/>
+      <path d="M240 70L316 52V144H240Z" fill="#735945"/>
+      <path d="M255 74L316 63V129H255Z" fill="#9a7561"/>
+      <path d="M0 144L93 124H229L316 144Z" fill="#e0c7a6"/>
+      <path d="M53 144L116 124M140 144L150 124M246 144L201 124M47 134H271" stroke="#ad927c" fill="none"/>
+      <rect x="213" y="10" width="92" height="40" rx="3" fill="#101720" opacity=".91"/>
+      <path d="M223 38L231 34 239 36 247 20 254 35 262 31 269 36 278 32 286 34 295 27" stroke="#61dfcd" stroke-width="2" fill="none"/>
+      <path d="M12 22V12H22M12 121V131H22M294 131H304V121" fill="none" stroke="white" stroke-width="2"/>
+    </g>
+    <text class="note" y="303">Bevy captures the frame and</text>
+    <text class="note" y="329">logs performance samples.</text>
+  </g>
+
+  <g transform="translate(832 0)">
+    <text class="stage" y="48"><tspan class="mint">03</tspan><tspan dx="14">AGENT</tspan></text>
+    <text class="head" y="93">Compare with baseline</text>
+    <g fill="none" stroke="#91beff" stroke-width="2.2" stroke-linejoin="round">
+      <rect x="1" y="138" width="38" height="32" rx="4"/>
+      <circle cx="12" cy="148" r="3"/>
+      <path d="M2 165L13 155 19 161 28 151 39 162"/>
+      <path d="M3 243V210M3 243H40M10 235V227M19 235V214M28 235V221M37 235V212"/>
+    </g>
+    <text class="code blue" x="58" y="148">mirage.png</text>
+    <text class="note" x="58" y="174">Lighting and geometry</text>
+    <path class="line" d="M0 194H332"/>
+    <text class="code blue" x="58" y="222">mirage.log</text>
+    <text class="note" x="58" y="248">p50 and p95 frame times</text>
+    <text class="note" y="303">Check the intended change</text>
+    <text class="note" y="329">and look for regressions.</text>
+  </g>
+
+  <!-- Both outcomes belong to the reviewing agent. -->
+  <g fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path stroke="#61dfcd" d="M995 353V364Q995 381 978 381H801M339 381H219Q202 381 202 364V352M195 360L202 352 209 360"/>
+    <path stroke="#91beff" d="M995 381V398M988 391L995 399 1002 391"/>
+  </g>
+  <circle cx="995" cy="381" r="4" fill="#61dfcd"/>
+  <text class="action mint" text-anchor="middle" x="570" y="388">Needs work · Edit code or assets and rerun</text>
+  <text class="action blue" text-anchor="middle" x="995" y="429">Ready · Share the evidence</text>
+</svg>

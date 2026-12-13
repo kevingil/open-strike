@@ -35,6 +35,10 @@ pub enum HubRequest {
     FindMatch(GameMode),
     JoinMatch(String),
     Servers,
+    Ranked(u64),
+    CancelRanked,
+    #[cfg(any(debug_assertions, feature = "dev-tools"))]
+    Rating,
 }
 
 #[derive(Clone, Debug)]
@@ -161,7 +165,17 @@ pub struct HubForms {
     pub error: Option<String>,
     pub notice: Option<String>,
     pub busy: bool,
+    pub ranked: Option<RankedSearch>,
     pub version: u64,
+}
+
+#[derive(Clone, Debug)]
+pub struct RankedSearch {
+    id: u64,
+    next_poll: Option<f64>,
+    pub started: f64,
+    pub assigned: bool,
+    pub queued: u64,
 }
 
 /// A match the hub told us to join; consumed by `start_pending_match`.
@@ -170,6 +184,7 @@ pub struct PendingMatch {
     pub host: String,
     pub port: u16,
     pub ticket: String,
+    pub certificate: Vec<u8>,
     pub mode: GameMode,
     pub map: MapId,
     pub server_id: String,
@@ -191,6 +206,8 @@ pub struct HubClient {
     username: Option<String>,
     tx: Sender<HubEvent>,
     rx: Mutex<Receiver<HubEvent>>,
+    #[cfg(not(target_arch = "wasm32"))]
+    agent: Result<ureq::Agent, String>,
     device_label: String,
     pub in_flight: usize,
     db: LocalDb,
@@ -201,6 +218,8 @@ impl HubClient {
         let (tx, rx) = channel();
         let host = std::env::var("HOSTNAME").unwrap_or_else(|_| "desktop".into());
         Self {
+            #[cfg(not(target_arch = "wasm32"))]
+            agent: crate::game::net::hub_agent(&url, false),
             url,
             session,
             username,
@@ -248,12 +267,23 @@ impl HubClient {
             return;
         }
         #[cfg(not(target_arch = "wasm32"))]
+        let agent = match &self.agent {
+            Ok(agent) => agent.clone(),
+            Err(message) => {
+                let _ = tx.send(HubEvent {
+                    request,
+                    result: Err(HubError {
+                        code: "transport".into(),
+                        message: message.clone(),
+                        transport: true,
+                    }),
+                });
+                return;
+            }
+        };
+        #[cfg(not(target_arch = "wasm32"))]
         IoTaskPool::get()
             .spawn(async move {
-                let agent = ureq::AgentBuilder::new()
-                    .timeout_connect(std::time::Duration::from_secs(3))
-                    .timeout(std::time::Duration::from_secs(60))
-                    .build();
                 let mut req = agent.request(method, &url);
                 if let Some(token) = token {
                     req = req.set("Authorization", &format!("Bearer {token}"));
@@ -387,6 +417,34 @@ impl HubClient {
             Some(json!({ "mode": mode.key(), "map": map.key() })),
         );
     }
+    pub fn start_ranked(&mut self, mode: &GameMode, map: MapId, now: f64) -> RankedSearch {
+        let id = rand::random::<u64>();
+        self.request(
+            HubRequest::Ranked(id),
+            "POST",
+            "/v1/ranked/find".into(),
+            Some(json!({"search":id,"mode":mode.key(),"map":map.key()})),
+        );
+        RankedSearch {
+            id,
+            started: now,
+            next_poll: None,
+            assigned: false,
+            queued: 1,
+        }
+    }
+    pub fn cancel_ranked(&mut self, forms: &mut HubForms) {
+        if let Some(search) = forms.ranked.take() {
+            self.request(
+                HubRequest::CancelRanked,
+                "POST",
+                "/v1/ranked/cancel".into(),
+                Some(json!({"search":search.id})),
+            );
+            forms.busy = false;
+            forms.version += 1;
+        }
+    }
     pub fn join_match(&mut self, server_id: &str) {
         self.request(
             HubRequest::JoinMatch(server_id.into()),
@@ -497,6 +555,24 @@ fn apply_events(
     let Some(mut client) = client else { return };
     let now = time.elapsed_secs_f64();
     for event in events.read() {
+        #[cfg(any(debug_assertions, feature = "dev-tools"))]
+        if matches!(event.request, HubRequest::Rating) {
+            continue;
+        }
+        if let HubRequest::Ranked(id) = event.request {
+            let Some(search) = forms.ranked.as_mut().filter(|q| q.id == id) else {
+                continue;
+            };
+            if let Ok(value) = &event.result {
+                if let Some(status) = value["status"].as_str() {
+                    search.assigned = status == "starting";
+                    search.queued = value["queued"].as_u64().unwrap_or(1);
+                    search.next_poll = Some(now + 1.);
+                    continue;
+                }
+            }
+            forms.ranked = None;
+        }
         match &event.result {
             Err(error) if error.transport => {
                 if health.online {
@@ -518,6 +594,7 @@ fn apply_events(
                     event.request,
                     HubRequest::Login
                         | HubRequest::Register
+                        | HubRequest::Ranked(_)
                         | HubRequest::FindMatch(_)
                         | HubRequest::JoinMatch(_)
                 ) {
@@ -633,29 +710,18 @@ fn apply_events(
                     client.search(&q);
                 }
             }
-            (HubRequest::FindMatch(mode), Ok(value)) => {
+            (
+                HubRequest::Ranked(_) | HubRequest::FindMatch(_) | HubRequest::JoinMatch(_),
+                Ok(value),
+            ) => {
                 forms.busy = false;
                 forms.version += 1;
                 let server = &value["server"];
                 commands.insert_resource(PendingMatch {
                     host: server["host"].as_str().unwrap_or("127.0.0.1").to_string(),
                     port: server["port"].as_u64().unwrap_or(27015) as u16,
-                    ticket: value["ticket"].as_str().unwrap_or_default().to_string(),
-                    mode: mode.clone(),
-                    map: server["map"]
-                        .as_str()
-                        .and_then(MapId::from_key)
+                    certificate: serde_json::from_value(server["certificate"].clone())
                         .unwrap_or_default(),
-                    server_id: server["server_id"].as_str().unwrap_or_default().to_string(),
-                });
-            }
-            (HubRequest::JoinMatch(_), Ok(value)) => {
-                forms.busy = false;
-                forms.version += 1;
-                let server = &value["server"];
-                commands.insert_resource(PendingMatch {
-                    host: server["host"].as_str().unwrap_or("127.0.0.1").to_string(),
-                    port: server["port"].as_u64().unwrap_or(27015) as u16,
                     ticket: value["ticket"].as_str().unwrap_or_default().to_string(),
                     mode: server["mode"]
                         .as_str()
@@ -668,7 +734,10 @@ fn apply_events(
                     server_id: server["server_id"].as_str().unwrap_or_default().to_string(),
                 });
             }
-            (HubRequest::FindMatch(_) | HubRequest::JoinMatch(_), Err(error)) => {
+            (
+                HubRequest::Ranked(_) | HubRequest::FindMatch(_) | HubRequest::JoinMatch(_),
+                Err(error),
+            ) => {
                 forms.busy = false;
                 forms.error = Some(error.message.clone());
                 forms.version += 1;
@@ -702,13 +771,34 @@ fn periodic(
     client: Option<ResMut<HubClient>>,
     session: Res<HubSession>,
     health: Res<HubHealth>,
+    mut forms: ResMut<HubForms>,
     mut timers: ResMut<Timers>,
     time: Res<Time<Real>>,
     state: Res<State<GameState>>,
 ) {
     let Some(mut client) = client else { return };
-    if !session.logged_in() || !health.online {
-        return;
+    if !session.logged_in() || !health.online || *state.get() != GameState::MainMenu {
+        if forms.ranked.take().is_some() {
+            forms.busy = false;
+            forms.version += 1;
+        }
+        if !session.logged_in() || !health.online {
+            return;
+        }
+    }
+    if let Some(search) = forms.ranked.as_mut() {
+        if search
+            .next_poll
+            .is_some_and(|at| time.elapsed_secs_f64() >= at)
+        {
+            search.next_poll = None;
+            client.request(
+                HubRequest::Ranked(search.id),
+                "POST",
+                "/v1/ranked/find".into(),
+                Some(json!({"search":search.id})),
+            );
+        }
     }
     if timers.friends.tick(time.delta()).just_finished() && *state.get() == GameState::MainMenu {
         client.friends();
@@ -749,7 +839,13 @@ fn start_pending_match(
         .as_ref()
         .and_then(|c| c.username().map(str::to_string))
         .unwrap_or_else(|| "PLAYER".into());
-    match ClientNet::connect(&pending.host, pending.port, pending.ticket.clone(), name) {
+    match ClientNet::connect(
+        &pending.host,
+        pending.port,
+        pending.ticket.clone(),
+        name,
+        pending.certificate.clone(),
+    ) {
         Ok(net) => {
             config.mode = pending.mode.clone();
             config.map = pending.map.clone();

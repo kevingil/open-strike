@@ -1,7 +1,8 @@
 //! strike-hub: accounts, sessions, friends, presence and the match server registry.
 //!
-//! One binary, one SQLite file, plain HTTP. Everything an operator needs is reachable
-//! from the game client; there is no web UI.
+//! One binary and one SQLite file. Serve HTTPS directly or behind a TLS proxy.
+mod ranked;
+mod tls;
 use argon2::{
     password_hash::{rand_core::OsRng, PasswordHash, PasswordHasher, PasswordVerifier, SaltString},
     Argon2,
@@ -35,6 +36,9 @@ struct Hub {
     name: String,
     server_key: String,
     server_bin: Option<String>,
+    ranked_bin: Option<String>,
+    ranked_ports: std::ops::RangeInclusive<u16>,
+    ranked: Arc<Mutex<ranked::Ranked>>,
     server_host: String,
     hub_url: String,
     ports: Arc<Mutex<u16>>,
@@ -120,6 +124,18 @@ fn migrate(db: &Connection) {
             expires_at INTEGER NOT NULL,
             consumed_at INTEGER
         );
+        CREATE TABLE IF NOT EXISTS ranked_history (
+            account_id INTEGER NOT NULL,
+            server_id TEXT NOT NULL,
+            mode TEXT NOT NULL,
+            games INTEGER NOT NULL,
+            elo_before REAL NOT NULL,
+            elo_after REAL NOT NULL,
+            played_at INTEGER NOT NULL,
+            PRIMARY KEY (account_id, games),
+            UNIQUE (server_id, account_id)
+        );
+        CREATE INDEX IF NOT EXISTS tickets_server_account ON tickets(server_id, account_id);
         CREATE TABLE IF NOT EXISTS stats (
             account_id INTEGER PRIMARY KEY,
             kills INTEGER NOT NULL DEFAULT 0,
@@ -143,6 +159,17 @@ fn migrate(db: &Connection) {
         );",
     )
     .expect("migrations apply");
+    if !db
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM pragma_table_info('servers') WHERE name='certificate')",
+            [],
+            |r| r.get::<_, bool>(0),
+        )
+        .unwrap()
+    {
+        db.execute("ALTER TABLE servers ADD COLUMN certificate BLOB", [])
+            .expect("match certificate");
+    }
 }
 
 #[derive(Clone, Serialize)]
@@ -252,8 +279,13 @@ fn require_role(account: &Account, roles: &[&str]) -> Result<(), HubError> {
     }
 }
 
-fn require_server_key(hub: &Hub, key: &str) -> Result<(), HubError> {
-    if key == hub.server_key {
+fn require_server_key(hub: &Hub, id: &str, key: &str) -> Result<(), HubError> {
+    let valid = if id.starts_with("ranked-") {
+        hub.ranked.lock().unwrap().authorized(id, key)
+    } else {
+        key == hub.server_key
+    };
+    if valid {
         Ok(())
     } else {
         Err(err(StatusCode::FORBIDDEN, "forbidden", "Bad server key"))
@@ -499,6 +531,7 @@ async fn me(State(hub): State<Hub>, headers: HeaderMap) -> Result<Json<Value>, H
 
 async fn logout(State(hub): State<Hub>, headers: HeaderMap) -> Result<Json<Value>, HubError> {
     let account = authenticate(&hub, &headers)?;
+    hub.ranked.lock().unwrap().leave(account.id);
     let token = headers["authorization"].to_str().unwrap()[7..].to_string();
     let db = hub.db.lock().unwrap();
     db.execute("DELETE FROM sessions WHERE token = ?1", params![token])
@@ -548,6 +581,10 @@ fn presence_of(db: &Connection, id: i64) -> Value {
     match row {
         Some((state, server, at)) if at + PRESENCE_TTL > now() => {
             let server_info = server.as_ref().and_then(|sid| {
+                // The friends drawer offers Join whenever a server is present.
+                if sid.starts_with("ranked-") {
+                    return None;
+                }
                 db.query_row(
                     "SELECT mode, map FROM servers WHERE server_id = ?1",
                     params![sid],
@@ -778,19 +815,32 @@ struct RegisterServerBody {
     mode: String,
     map: String,
     max_players: u32,
+    certificate: Vec<u8>,
 }
 
 async fn server_register(
     State(hub): State<Hub>,
     Json(body): Json<RegisterServerBody>,
 ) -> Result<Json<Value>, HubError> {
-    require_server_key(&hub, &body.key)?;
+    require_server_key(&hub, &body.server_id, &body.key)?;
+    let valid = if body.server_id.starts_with("ranked-") {
+        body.mode == ranked::MODE && body.max_players as usize == ranked::SEATS
+    } else {
+        matches!(body.mode.as_str(), "dm" | "tdm")
+    };
+    if !valid || body.certificate.is_empty() || body.certificate.len() > 4096 {
+        return Err(err(
+            StatusCode::BAD_REQUEST,
+            "server",
+            "Invalid match configuration",
+        ));
+    }
     let db = hub.db.lock().unwrap();
     db.execute(
-        "INSERT INTO servers (server_id, host, port, mode, map, phase, players, max_players, started_at, last_heartbeat)
-         VALUES (?1, ?2, ?3, ?4, ?5, 'warmup', 0, ?6, ?7, ?7)
-         ON CONFLICT(server_id) DO UPDATE SET host = ?2, port = ?3, mode = ?4, map = ?5, max_players = ?6, last_heartbeat = ?7",
-        params![body.server_id, body.host, body.port, body.mode, body.map, body.max_players, now()],
+        "INSERT INTO servers (server_id, host, port, mode, map, phase, players, max_players, started_at, last_heartbeat, certificate)
+         VALUES (?1, ?2, ?3, ?4, ?5, 'warmup', 0, ?6, ?7, ?7, ?8)
+         ON CONFLICT(server_id) DO UPDATE SET host = ?2, port = ?3, mode = ?4, map = ?5, max_players = ?6, last_heartbeat = ?7, certificate = ?8, phase = 'warmup', players=0",
+        params![body.server_id, body.host, body.port, body.mode, body.map, body.max_players, now(),body.certificate],
     )
     .unwrap();
     Ok(Json(json!({ "ok": true })))
@@ -808,7 +858,7 @@ async fn server_heartbeat(
     Path(id): Path<String>,
     Json(body): Json<HeartbeatBody>,
 ) -> Result<Json<Value>, HubError> {
-    require_server_key(&hub, &body.key)?;
+    require_server_key(&hub, &id, &body.key)?;
     let db = hub.db.lock().unwrap();
     db.execute(
         "UPDATE servers SET phase = ?2, players = ?3, last_heartbeat = ?4 WHERE server_id = ?1",
@@ -842,7 +892,7 @@ async fn server_verify_ticket(
     Path(id): Path<String>,
     Json(body): Json<VerifyBody>,
 ) -> Result<Json<Value>, HubError> {
-    require_server_key(&hub, &body.key)?;
+    require_server_key(&hub, &id, &body.key)?;
     let db = hub.db.lock().unwrap();
     let row: Option<(i64, i64, Option<i64>)> = db
         .query_row(
@@ -862,13 +912,23 @@ async fn server_verify_ticket(
             "Ticket already used or expired",
         ));
     }
+    let team = hub.ranked.lock().unwrap().team(&id, account_id);
+    if id.starts_with("ranked-") && team.is_none() {
+        return Err(err(StatusCode::FORBIDDEN, "roster", "No ranked seat"));
+    }
     db.execute(
         "UPDATE tickets SET consumed_at = ?1 WHERE ticket = ?2",
         params![now(), body.ticket],
     )
-    .ok();
+    .map_err(|_| {
+        err(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "storage",
+            "Could not consume ticket",
+        )
+    })?;
     let account = load_account(&db, account_id, false).unwrap();
-    Ok(Json(json!({ "account": account })))
+    Ok(Json(json!({ "account": account, "team": team })))
 }
 
 #[derive(Deserialize)]
@@ -883,6 +943,16 @@ struct ReportEntry {
     kills: i64,
     deaths: i64,
     won: bool,
+    #[serde(default)]
+    left: bool,
+}
+
+fn record_stats(db: &Connection, entry: &ReportEntry) -> rusqlite::Result<usize> {
+    db.execute(
+        "INSERT INTO stats (account_id, kills, deaths, matches, wins) VALUES (?1, ?2, ?3, 1, ?4)
+         ON CONFLICT(account_id) DO UPDATE SET kills = kills + ?2, deaths = deaths + ?3, matches = matches + 1, wins = wins + ?4",
+        params![entry.account_id, entry.kills, entry.deaths, entry.won as i64],
+    )
 }
 
 async fn server_report(
@@ -890,15 +960,13 @@ async fn server_report(
     Path(id): Path<String>,
     Json(body): Json<ReportBody>,
 ) -> Result<Json<Value>, HubError> {
-    require_server_key(&hub, &body.key)?;
+    require_server_key(&hub, &id, &body.key)?;
+    if id.starts_with("ranked-") {
+        return ranked::report(&hub, &id, &body);
+    }
     let db = hub.db.lock().unwrap();
     for entry in &body.results {
-        db.execute(
-            "INSERT INTO stats (account_id, kills, deaths, matches, wins) VALUES (?1, ?2, ?3, 1, ?4)
-             ON CONFLICT(account_id) DO UPDATE SET kills = kills + ?2, deaths = deaths + ?3, matches = matches + 1, wins = wins + ?4",
-            params![entry.account_id, entry.kills, entry.deaths, entry.won as i64],
-        )
-        .ok();
+        record_stats(&db, entry).ok();
     }
     audit(
         &db,
@@ -912,13 +980,13 @@ async fn server_report(
 
 fn server_rows(db: &Connection) -> Vec<Value> {
     let mut stmt = db
-        .prepare("SELECT server_id, host, port, mode, map, phase, players, max_players FROM servers WHERE last_heartbeat > ?1")
+        .prepare("SELECT server_id, host, port, mode, map, phase, players, max_players, certificate FROM servers WHERE last_heartbeat > ?1 AND certificate IS NOT NULL")
         .unwrap();
     stmt.query_map(params![now() - HEARTBEAT_TTL], |r| {
         Ok(json!({
             "server_id": r.get::<_, String>(0)?, "host": r.get::<_, String>(1)?, "port": r.get::<_, i64>(2)?,
             "mode": r.get::<_, String>(3)?, "map": r.get::<_, String>(4)?, "phase": r.get::<_, String>(5)?,
-            "players": r.get::<_, i64>(6)?, "max_players": r.get::<_, i64>(7)?,
+            "players": r.get::<_, i64>(6)?, "max_players": r.get::<_, i64>(7)?, "certificate":r.get::<_,Vec<u8>>(8)?,
         }))
     })
     .unwrap()
@@ -926,10 +994,22 @@ fn server_rows(db: &Connection) -> Vec<Value> {
     .collect()
 }
 
+fn public_servers(db: &Connection) -> Vec<Value> {
+    server_rows(db)
+        .into_iter()
+        .filter(|s| {
+            !s["server_id"]
+                .as_str()
+                .unwrap_or_default()
+                .starts_with("ranked-")
+        })
+        .collect()
+}
+
 async fn servers_list(State(hub): State<Hub>, headers: HeaderMap) -> Result<Json<Value>, HubError> {
     authenticate(&hub, &headers)?;
     let db = hub.db.lock().unwrap();
-    Ok(Json(json!({ "servers": server_rows(&db) })))
+    Ok(Json(json!({ "servers": public_servers(&db) })))
 }
 
 fn issue_ticket(db: &Connection, account: i64, server: &Value) -> Value {
@@ -967,6 +1047,39 @@ fn workspace_dir() -> std::path::PathBuf {
     std::path::PathBuf::from(".")
 }
 
+fn server_command(
+    hub: &Hub,
+    bin: &str,
+    server_id: &str,
+    port: u16,
+    mode: &str,
+    map: &str,
+    key: &str,
+) -> tokio::process::Command {
+    let mut command = tokio::process::Command::new(bin);
+    let root = workspace_dir();
+    command
+        .args([
+            "--hub",
+            &hub.hub_url,
+            "--server-id",
+            server_id,
+            "--port",
+            &port.to_string(),
+            "--mode",
+            mode,
+            "--map",
+            map,
+            "--advertise",
+            &hub.server_host,
+        ])
+        .current_dir(&root)
+        .env("STRIKE_SERVER_KEY", key)
+        .env("BEVY_ASSET_ROOT", &root)
+        .kill_on_drop(true);
+    command
+}
+
 async fn spawn_server(hub: &Hub, mode: &str, map: &str) -> Result<Value, HubError> {
     let Some(bin) = hub.server_bin.clone() else {
         return Err(err(
@@ -977,30 +1090,22 @@ async fn spawn_server(hub: &Hub, mode: &str, map: &str) -> Result<Value, HubErro
     };
     let port = {
         let mut next = hub.ports.lock().unwrap();
-        let p = *next;
-        *next += 1;
+        let p = if hub.ranked_ports.contains(&*next) {
+            hub.ranked_ports.end().saturating_add(1)
+        } else {
+            *next
+        };
+        *next = p.checked_add(1).ok_or_else(|| {
+            err(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "ports",
+                "No free match ports",
+            )
+        })?;
         p
     };
     let server_id = format!("srv-{}-{}", port, &token()[..6]);
-    let child = tokio::process::Command::new(&bin)
-        .args([
-            "--hub",
-            &hub.hub_url,
-            "--server-id",
-            &server_id,
-            "--port",
-            &port.to_string(),
-            "--mode",
-            mode,
-            "--map",
-            map,
-            "--advertise",
-            &hub.server_host,
-        ])
-        .current_dir(workspace_dir())
-        .env("STRIKE_SERVER_KEY", &hub.server_key)
-        .env_remove("CARGO_MANIFEST_DIR")
-        .kill_on_drop(true)
+    let child = server_command(hub, &bin, &server_id, port, mode, map, &hub.server_key)
         .spawn()
         .map_err(|e| {
             err(
@@ -1057,7 +1162,7 @@ async fn match_find(
     }
     let existing = {
         let db = hub.db.lock().unwrap();
-        server_rows(&db).into_iter().find(|s| {
+        public_servers(&db).into_iter().find(|s| {
             s["mode"] == body.mode
                 && map.is_none_or(|key| s["map"] == key)
                 && s["players"].as_i64() < s["max_players"].as_i64()
@@ -1084,7 +1189,7 @@ async fn match_join(
 ) -> Result<Json<Value>, HubError> {
     let me = authenticate(&hub, &headers)?;
     let db = hub.db.lock().unwrap();
-    let server = server_rows(&db)
+    let server = public_servers(&db)
         .into_iter()
         .find(|s| s["server_id"] == body.server_id)
         .ok_or_else(|| {
@@ -1330,20 +1435,39 @@ async fn main() {
         );
         return;
     }
-    let listen = std::env::var("STRIKE_HUB_LISTEN").unwrap_or_else(|_| "0.0.0.0:7777".into());
-    let hub_url = std::env::var("STRIKE_HUB_URL")
-        .unwrap_or_else(|_| format!("http://127.0.0.1:{}", listen.rsplit(':').next().unwrap()));
+    let listen = std::env::var("STRIKE_HUB_LISTEN").unwrap_or_else(|_| "127.0.0.1:7777".into());
+    let hub_url = std::env::var("STRIKE_HUB_URL").unwrap_or_else(|_| {
+        format!(
+            "{}://127.0.0.1:{}",
+            if tls::configured() { "https" } else { "http" },
+            listen.rsplit(':').next().unwrap()
+        )
+    });
+    let first_port: u16 = std::env::var("STRIKE_RANKED_PORT")
+        .unwrap_or_else(|_| "27016".into())
+        .parse()
+        .expect("STRIKE_RANKED_PORT");
+    let count: u16 = std::env::var("STRIKE_RANKED_SERVERS")
+        .unwrap_or_else(|_| "1".into())
+        .parse()
+        .expect("STRIKE_RANKED_SERVERS");
+    assert!(first_port > 0 && count > 0);
     let hub = Hub {
         db: Arc::new(Mutex::new(db)),
         name: std::env::var("STRIKE_HUB_NAME").unwrap_or_else(|_| "Open Strike Hub".into()),
-        server_key: std::env::var("STRIKE_SERVER_KEY").unwrap_or_else(|_| {
-            let key = token();
-            println!(
-                "hub: generated STRIKE_SERVER_KEY={key} (set it to run match servers separately)"
-            );
-            key
-        }),
+        server_key: std::env::var("STRIKE_SERVER_KEY")
+            .ok()
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(token),
         server_bin: std::env::var("STRIKE_SERVER_BIN").ok(),
+        ranked_bin: std::env::var("STRIKE_RANKED_BIN")
+            .or_else(|_| std::env::var("STRIKE_SERVER_BIN"))
+            .ok(),
+        ranked_ports: first_port
+            ..=first_port
+                .checked_add(count - 1)
+                .expect("ranked port range"),
+        ranked: Arc::default(),
         server_host: std::env::var("STRIKE_SERVER_HOST").unwrap_or_else(|_| "127.0.0.1".into()),
         hub_url,
         ports: Arc::new(Mutex::new(
@@ -1354,7 +1478,17 @@ async fn main() {
         )),
         children: Arc::new(Mutex::new(Vec::new())),
     };
+    let pool = hub.ranked.clone();
+    tokio::spawn(async move {
+        let mut timer = tokio::time::interval(Duration::from_secs(2));
+        loop {
+            timer.tick().await;
+            pool.lock().unwrap().clean();
+        }
+    });
     let app = Router::new()
+        .route("/v1/ranked/find", post(ranked::find))
+        .route("/v1/ranked/cancel", post(ranked::cancel))
         .route("/v1/health", get(health))
         .route("/v1/auth/register", post(register))
         .route("/v1/auth/login", post(login))
@@ -1382,13 +1516,14 @@ async fn main() {
             "/v1/admin/settings",
             get(admin_settings_get).put(admin_settings_put),
         )
-        .route("/v1/admin/audit", get(admin_audit))
-        .fallback(fallback)
-        .with_state(hub.clone());
+        .route("/v1/admin/audit", get(admin_audit));
+    #[cfg(any(debug_assertions, feature = "dev-tools"))]
+    let app = app.route("/v1/ranked/me", get(ranked::mine));
+    let app = app.fallback(fallback).with_state(hub.clone());
     println!(
         "hub: {} listening on {listen}, database {database}",
         hub.name
     );
     let listener = tokio::net::TcpListener::bind(&listen).await.expect("bind");
-    axum::serve(listener, app).await.unwrap();
+    tls::serve(listener, app).await;
 }

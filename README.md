@@ -1,18 +1,18 @@
 # Open Strike
 
-Open Strike is an open-source tactical FPS built with Rust and Bevy. Play eight modes against bots across Inferno, Mirage, Solstice and Dust 2, or join friends online for Team Deathmatch and Free for All.
+Open Strike is an open-source tactical FPS built with Rust and Bevy. Play eight modes against bots across Inferno, Mirage, Solstice and Dust 2. Online, queue for ranked 5v5 Competitive or jump into casual Team Deathmatch and Free for All.
 
 | Home | Mirage · A courtyard | Inferno · Banana |
 | :---: | :---: | :---: |
-| [![Home](docs/screenshots/menu.png)](docs/screenshots/menu.png) | [![Mirage · A courtyard](docs/screenshots/mirage-a.png)](docs/screenshots/mirage-a.png) | [![Inferno · Banana](docs/screenshots/inferno-banana.png)](docs/screenshots/inferno-banana.png) |
-| **Map selection** | **Mirage · Market** | **Solstice · Wingman** |
-| [![Map selection](docs/screenshots/maps.png)](docs/screenshots/maps.png) | [![Mirage · Market](docs/screenshots/mirage-mid.png)](docs/screenshots/mirage-mid.png) | [![Solstice · Wingman](docs/screenshots/solstice.png)](docs/screenshots/solstice.png) |
+| [![Home](docs/screenshots/home-inferno.png)](docs/screenshots/home-inferno.png) | [![Mirage · A courtyard](docs/screenshots/mirage-courtyard.png)](docs/screenshots/mirage-courtyard.png) | [![Inferno · Banana](docs/screenshots/inferno-banana-lane.png)](docs/screenshots/inferno-banana-lane.png) |
+| **Competitive · 5v5** | **Mirage · Market** | **Solstice · Wingman** |
+| [![Competitive · 5v5](docs/screenshots/competitive-5v5.png)](docs/screenshots/competitive-5v5.png) | [![Mirage · Market](docs/screenshots/mirage-market.png)](docs/screenshots/mirage-market.png) | [![Solstice · Wingman](docs/screenshots/solstice-wingman.png)](docs/screenshots/solstice-wingman.png) |
 
 ## Videos
 
 | [Inferno](docs/videos/inferno.mp4) | [AK gameplay](docs/videos/inferno-ak.mp4) | [First and third person](docs/videos/animation.mp4) |
 | :---: | :---: | :---: |
-| [![Inferno tour](docs/videos/inferno.gif)](docs/videos/inferno.mp4) | [![Moving through Banana, firing and reloading the AK](docs/videos/inferno-ak.gif)](docs/videos/inferno-ak.mp4) | [![Paired animation views](docs/videos/animation.gif)](docs/videos/animation.mp4) |
+| [![Inferno tour](docs/videos/inferno-tour.gif)](docs/videos/inferno.mp4) | [![Moving through Banana, firing and reloading the AK](docs/videos/ak-gameplay.gif)](docs/videos/inferno-ak.mp4) | [![Paired animation views](docs/videos/player-perspectives.gif)](docs/videos/animation.mp4) |
 
 [Street map](docs/screenshots/inferno-layout.svg) · [Fountain reflections](docs/screenshots/inferno-water.png) · [Citrus market](docs/screenshots/inferno-market.png) · [Lantern alley](docs/screenshots/mirage-east.png) · [Pottery shop](docs/screenshots/mirage-souk.png) · [Inferno gameplay](docs/screenshots/inferno.png) · [Mirage gameplay](docs/screenshots/mirage-world.png)
 
@@ -20,14 +20,14 @@ Open Strike is an open-source tactical FPS built with Rust and Bevy. Play eight 
 
 | Mode | Format | Availability |
 | --- | --- | --- |
-| Team Deathmatch | Two teams race to the score limit with respawns. | Local and online |
-| Free for All | Each player competes for the highest score. | Local and online |
+| Team Deathmatch | Two teams race to the score limit with respawns. | Local and casual online |
+| Free for All | Each player competes for the highest score. | Local and casual online |
 | Arms Race | Progress through 12 stages. A melee elimination sets the opponent back one stage. | Local |
 | Defusal | Two teams of three contest a timed objective. First to three rounds wins. | Local |
 | Rescue | One team escorts the crew to safety while the other tries to stop them. | Local |
 | Wingman | Two players per side compete at one site. First to five rounds wins. | Local |
 | Casual | Six players per side. First to two rounds wins. | Local |
-| Competitive | Five players per side switch sides after six rounds. First to seven, win by two. | Local |
+| Competitive | Five players per side switch sides after six rounds. First to seven, win by two. | Local and ranked online |
 
 The Warehouse practice range has five targets that relocate on hit, unlimited reserves and a personal streak counter.
 
@@ -60,26 +60,48 @@ STRIKE_SERVER_MAP=inferno tools/run-stack.sh --detach
 STRIKE_HUB_URL=http://127.0.0.1:7777 cargo run --locked --bin open-strike
 ```
 
-### How clients connect
+## Agent Dev Tools
 
-The desktop client finds a match through the hub, then exchanges live gameplay data directly with the selected game server. The browser downloads the game from the web server and runs a local match with bots.
+To build animations and 3D models or test player behavior, an agent can run the same scene before and after a change. The game saves screenshots and logs frame times so the agent can compare both runs.
+
+[![Agent review loop. Fix the camera and capture time, run the native game, compare the PNG and timing log with the baseline, then revise and rerun or share the results.](docs/dev-tools-loop.svg)](docs/dev-tools-loop.svg)
+
+| Scene inspector | Live telemetry |
+| :---: | :---: |
+| [![Home scene inspector showing character transforms, animation selection and color grading](docs/screenshots/dev-scene-inspector.png)](docs/screenshots/dev-scene-inspector.png) | [![Inferno Wingman showing frame timings, actor count and navigation nodes](docs/screenshots/dev-frame-timings.png)](docs/screenshots/dev-frame-timings.png) |
+| Inspect character poses and color grading. | Check frame times and actor counts. |
+| **Fixed camera** | **Animation capture** |
+| [![Mirage Mid captured from the fixed observer camera with telemetry enabled](docs/screenshots/dev-mirage-camera.png)](docs/screenshots/dev-mirage-camera.png) | [![Side view of a scripted animation frame in the Warehouse](docs/screenshots/dev-animation-frame.png)](docs/screenshots/dev-animation-frame.png) |
+| Compare map edits from one viewpoint. | Check hand placement frame by frame. |
+
+Native debug builds include these tools. Release builds omit them unless you enable `--features dev-tools`.
+
+[Reproduce these captures](tools/README.md#reproduce-the-dev-tools-gallery) · [Review the full animation catalog](tools/README.md#animation-review)
+
+## Networking
+
+The desktop client signs in to a remote hub over HTTPS. The hub returns a ticket and the selected game server’s certificate. The client uses that certificate to open a direct QUIC connection to the server. The server simulates movement from player inputs and sends back snapshots so the client can correct its predictions.
+
+The browser downloads the game from the web server and runs a local match with bots.
+
+The local stack runs casual games on UDP 27015 and starts a separate [ranked server](tools/README.md#ranked-matchmaking) on UDP 27016 when a group is ready.
 
 ```mermaid
 flowchart LR
     subgraph Online["Online multiplayer"]
         direction LR
         C["🖥️ Desktop Client<br/>open-strike"]
-        H["🌐 Matchmaking Hub<br/>strike-hub<br/>HTTP · 7777"]
-        G["🎮 Game Servers<br/>open-strike-server<br/>UDP · 27015+"]
-        DB[("SQLite<br/>Accounts & friends")]
+        H["🌐 Matchmaking Hub<br/>strike-hub<br/>HTTPS · 443<br/>Local HTTP · 7777"]
+        G["🎮 Game Servers<br/>open-strike-server<br/>QUIC · UDP 27015+"]
+        DB[("SQLite<br/>Accounts, friends<br/>& ranked history")]
 
         C ==>|"Player inputs"| G
         G ==>|"Live game state"| C
         C -->|"Sign in & find match"| H
-        H -->|"Server address & ticket"| C
+        H -->|"Address, ticket & certificate"| C
         H --- DB
         H -.->|"Start match servers"| G
-        G -.->|"Register, heartbeat & verify tickets"| H
+        G -.->|"Register, heartbeat, verify tickets & report results"| H
     end
 
     subgraph Web["Browser play"]
@@ -103,6 +125,24 @@ flowchart LR
 ```
 
 [Hosting and Docker](tools/README.md#online-play) · [Browser client](tools/README.md#browser-client) · [Development guide](tools/README.md)
+
+## Ranked Match Making
+
+**Only 5v5 Competitive is ranked.** Each account starts at 1500 Elo. The hub finds ten human players whose ratings fit everyone’s search limit. It compares all 252 ways to assign five players to one side and chooses the split with the closest team averages. Players vote on the map.
+
+In this example, the highest and lowest ratings are 200 points apart. Once everyone has waited 20 seconds, that gap fits the search limit.
+
+[![A 200-point spread produces two teams averaging 1500 Elo. Red wins 7–4, so each Red player gains 16 points and each Blue player loses 16.](docs/basic-ranked-flow.svg)](docs/basic-ranked-flow.svg)
+
+The game server runs the T vs CT plant-and-defuse rounds. The hub verifies the result against the reserved seats and saves all ten ratings together for the next search.
+
+| Match outcome | Effect on Elo |
+| --- | --- |
+| Both teams finish | Winners gain as much as losers lose. Upsets are worth more than expected wins. |
+| A player leaves after the start | The leaver takes the loss. Their teammates keep their ratings. The winners split the gain. |
+| Incomplete lobby or invalid result | Everyone keeps their rating. |
+
+Team Deathmatch, Free for All, friend joins and local games are unrated. Only developer mode shows recorded Elo. [See the math and implementation](tools/README.md#ranked-matchmaking).
 
 ## License and attributions
 

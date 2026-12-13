@@ -1,29 +1,18 @@
 # Feature roadmap
 
-Open Strike has local team deathmatch, a dedicated match server, and a hub for accounts and friends. This is the inventory of that code, and the baseline parity targets for a competitive 5v5 tactical shooter: bomb-defusal and hostage rounds, an economy and a buy phase, wingman, casual, deathmatch, arms-race progression, competitive match rules, a full weapon and equipment roster, utility grenades, a standard map pool, and spectating.
+Open Strike supports local bot matches, casual online deathmatch and ranked 5v5 Competitive. The hub manages accounts, friends, matchmaking and ratings.
 
-Statuses come from `src/`, `crates/strike-hub`, `assets/` manifests, `tools/README.md`, and `ASSET_LICENSES.md`. `done` means the behavior runs in the simulation or the shipping UI. `partial` means part of it is implemented. `todo` means it is absent from the code that was read. `unverified` means the code is present and this pass did not prove the behavior. Nothing here was playtested; a row that needs a running match says so.
+Statuses come from `src/`, `crates/strike-hub`, `assets/` manifests, `tools/README.md`, and `ASSET_LICENSES.md`. `done` means the behavior runs in the simulation or the shipping UI. `partial` means part of it is implemented. `todo` means it is absent from the code that was read. `unverified` means the code is present and this pass did not prove the behavior.
 
 ## Implemented game modes
 
-`GameMode` has three variants. Local scored matches use a 10 minute clock, a score limit of 50, and a 3 second respawn. Bot difficulty defaults to Easy. An online server uses a 10 minute clock, a score limit of 40, 6 bots, and 12 human seats. The welcome message includes the server clock and score limit, and the client ignores them. Both defaults are 10 minutes, so the clock matches. The server ends the match at 40 points. A local match ends at 50.
-
-- Team deathmatch (`tdm`). Local Play starts this and only this: one human and five bots, team kills, respawn. Online Play has a team-deathmatch button, which sends the mode and no map. A newly spawned server uses the hub default map key `dust2`. The menu scenario starts this mode.
-- Deathmatch (`dm`). Online Play has a deathmatch button, with the same server clock, score, bots, and seats. `open-strike-server` starts this mode when `--mode` is omitted. Everyone is hostile, and the winner is the player with the most kills. Local Play cannot start it. If something else sets the mode, the local match spawns one human and seven bots and still uses the local 10 minutes and 50.
-- Freemode (`free`). The lifecycle diagnostic selects it when the map is warehouse: one player, a grid of targets, and the clock and score limit do not end the match. Local Play and online Play have no button for it. The server accepts `--mode free`.
-
-## Game modes
-
-Modes that run today are listed above. This table is the set that is still absent.
+See [Matches](../README.md#matches) for the complete mode list. Online Team Deathmatch and Free for All are casual. Ranked is exclusively 5v5 Competitive with human players.
 
 | Feature | Status | Notes |
 | --- | --- | --- |
-| Bomb defusal rounds | todo | No live round, plant, or site volume. The bomb is an inventory model. |
-| Hostage rescue rounds | todo | No hostage entity, escort, or rescue zone. |
-| Wingman (2v2) | todo | No two-a-side ruleset or single-site map mode. |
-| Casual | todo | No shorter round-based team mode with the bomb rules and a larger team. |
-| Arms-race progression | todo | Kills do not advance a weapon ladder. |
-| Competitive match | todo | No halves, side swap, overtime, tactical pause, or surrender. |
+| Bomb defusal rounds | done | Ranked attackers carry and plant at either site. Defenders can defuse. No mid-round respawns. |
+| Local modes | done | Bot games include Rescue, Wingman, Casual, Arms Race, Defusal and Competitive practice alongside both deathmatch modes. |
+| Competitive match | partial | Sides change after six rounds. A two-round lead is required to win. Tactical pauses and surrender are local only. |
 
 ## Round rules and economy
 
@@ -37,9 +26,9 @@ Modes that run today are listed above. This table is the set that is still absen
 | Friendly fire in team modes | done | Team modes do not damage teammates. Free-for-all does. |
 | Armor | partial | Every spawn sets armor to 100. A hit moves 25% of its damage into armor until armor is empty. The vest and helmet cards do not change this. There is no helmet headshot rule. |
 | Cash and a buy phase | todo | There is no money, reward, loss bonus, or timed buy. The loadout screen is a menu of slots, read once at spawn. |
-| Round win, freeze time, side swap | todo | The match is one continuous life-and-respawn session. |
+| Round win, freeze time, side swap | partial | Competitive has a four-second break between rounds, a halftime switch and overtime. There is no buy phase. |
 | Pistol round and save rounds | todo | The spawn gun is the first filled rifle slot, then a mid-tier gun, then a pistol. |
-| Team-mode win reported to the hub | partial | On match end the server stores kills, deaths, and a win. The win flag is "this player has the most kills", including in team deathmatch. The menu does not show the stored stats. |
+| Team-mode win reported to the hub | done | The server reports the winning team or a ranked forfeit. Free for All uses the individual result. |
 
 ## Weapons
 
@@ -105,7 +94,7 @@ Missing for a full roster: one short defender shotgun. The other generic slots i
 
 ## Equipment and grenades
 
-`assets/config/equipment.json` lists ten items. Inventory and the loadout screen show their cards. `tools/README.md` states that grenade, taser, and bomb or defuse gameplay are not implemented. Armor on the combatant is unrelated to the vest cards.
+`assets/config/equipment.json` lists ten items. Inventory and the loadout screen show their cards. Armor on the combatant is unrelated to the vest cards.
 
 | Feature | Status | Notes |
 | --- | --- | --- |
@@ -118,18 +107,18 @@ Missing for a full roster: one short defender shotgun. The other generic slots i
 | Vest and helmet | partial | Composed preview mesh. Headshots ignore it. |
 | Close-range taser | partial | Inventory card. No charge or one-shot kill. |
 | Defuse kit | partial | Defender-only card. Nothing to defuse. |
-| Bomb | partial | Attacker-only card. No pickup, plant, beep, or explosion. |
+| Bomb | partial | Ranked Competitive supports carrying, recovery, planting, defusing and timer expiry. Local bots still use zone capture. |
 
 ## Maps
 
 | Feature | Status | Notes |
 | --- | --- | --- |
-| Dust 2 | partial | In `MapId::PLAYABLE`. Team spawns, callouts (including both sites), a navigation graph, and collision. Loading builds a walkable graph. No plant volumes. |
-| Mirage | partial | Same playable set: team spawns, callouts, navigation points, collision. No plant volumes. |
+| Dust 2 | partial | In `MapId::PLAYABLE`. Team spawns, callouts (including both sites), a navigation graph, and collision. Loading builds a walkable graph. |
+| Mirage | partial | Same playable set: team spawns, callouts, navigation points, collision. |
 | Bot routes on Mirage | unverified | The map file has spawns, callouts, and navigation points, and load time builds a collision-checked graph for any map that has them. This pass did not run bots on Mirage, so coverage of the graph is unread. |
 | Warehouse practice map | partial | One spawn, no callouts. Used by the freemode diagnostic. Not offered in Play. |
 | Menu backdrop | done | A cropped site scene for the menu. It is not a match map. |
-| Bomb sites as objectives | todo | Site names exist as callouts on the two playable maps. They do not accept a plant. |
+| Bomb sites as objectives | done | Ranked rounds use map navigation objectives as plant sites. |
 | Hostage interiors | todo | No office-scale or apartment hostage layout. |
 | Further competitive layouts | todo | No vertical site, two-floor industrial site, yard, or ruins layout. |
 | Wingman layouts | todo | No short single-site map. |
@@ -142,29 +131,29 @@ Missing for a full roster: one short defender shotgun. The other generic slots i
 | Accounts | done | Username, email, argon2 password hash. Login accepts username or email. First account on an empty hub is the administrator. |
 | Sessions | done | Bearer token, 30-day expiry, logout. |
 | Friends and presence | done | Search, request, accept, decline, remove. Presence refreshes while the menu is open. The sidebar can join a friend's match. |
-| Match find and join | partial | Find joins any open server of that mode, or the hub spawns one. The requested map is used only when spawning. An existing server of the same mode is joined even when its map differs. |
+| Match find and join | done | Casual looks for an open server on the selected map. Ranked reserves a dedicated server for a matched group of humans. |
 | Join tickets | done | Short-lived single-use ticket checked by the match server. |
-| Team fill | done | A joining player is placed on the smaller side. |
+| Team fill | done | Casual fills the smaller side. Ranked Competitive balances two teams of five by average Elo. |
 | Bots | done | Easy, Normal, and Hard change aim and burst length. Local team deathmatch uses five bots. The server defaults to 6 bots and 12 human seats. Bots path on the navigation graph, reload, and respawn through the same systems as players. |
-| Dedicated server snapshots | done | UDP, fixed tick, welcome, snapshots, kill and shot events, disconnect on silence. |
-| Movement authority | partial | The client sends position, velocity, and buttons. The server applies that position when it is finite, the respawn generation matches, and the position length is under 5000. Speed is clamped to 60. |
-| Prediction and lag compensation | todo | Remote actors are eased toward the snapshot. The local body is not reconciled. |
+| Dedicated server snapshots | done | Hub games use QUIC with independent snapshot streams and input datagrams. |
+| Movement authority | done | The server simulates movement and collisions from bounded inputs for the current life. Stale inputs expire after 250 ms. |
+| Prediction and lag compensation | partial | The client corrects predicted movement from acknowledged snapshots and interpolates remote actors. Shot rewind remains open. |
 | Reconnect after disconnect | todo | Fifteen seconds of silence drops the seat, and Leave drops it immediately. The join ticket is single-use, so the same ticket cannot resume that seat. |
-| In-match text chat | todo | The UDP protocol has join, input, ping, and leave. Ping is a load keepalive, not a message. No chat line in the HUD. |
+| In-match text chat | todo | The match protocol has join, input, ping, and leave. Ping is a load keepalive, not a message. No chat line in the HUD. |
 | Voice chat | todo | No capture, channel, or mute. Footstep playback is unrelated. |
 | Scoreboard and ping online | partial | Snapshots carry kills and deaths, and the kill strip renders them online. Ping is not measured or shown. There is no full board. |
 | Server browser and manual connect | partial | `GET /v1/servers` lists live servers. The client never shows that list. Connect uses the host and port from find or from a friend's presence. There is no address field. |
 | Player report and mute | todo | No report route and no per-player mute. A ban is an admin action on the hub. |
-| Region and ping-based match find | todo | Find sends the mode only. Servers have no region. The client does not measure ping before it joins. |
+| Region and ping-based match find | todo | Find sends a mode and map. Servers have no region. The client does not measure ping before it joins. |
 | Matchmaking cooldown | todo | Find can be sent again as soon as the last request finishes. No queue penalty. |
-| Server-side hit validation and rewind | partial | The server casts the shot in its own simulation, from the position the client just wrote. There is no rewind to the shooter's earlier tick. |
-| Tick rate and bandwidth limits | partial | Simulation and snapshots run at 64 Hz. A datagram is capped at 60,000 bytes. There is no per-client byte budget. |
+| Server-side hit validation and rewind | partial | The server uses its own simulation. There is no rewind to the earlier tick. |
+| Tick rate and bandwidth limits | partial | Simulation and snapshots run at 64 Hz. Snapshots are capped at 60,000 bytes. There is no per-client byte budget. |
 | Career stats in the menu | todo | The hub stores kills, deaths, matches, and wins from the match report. The client never reads them. |
 | Party queue | todo | No lobby, ready check, or invite beyond friends-join. |
-| Skill rating | todo | No rating, rank, or placement matches. |
-| Map vote | todo | No veto. Find does not send the map the player selected. |
-| 5v5 competitive queue | todo | Default online rooms are deathmatch or team deathmatch, up to 12 players, with bots filling space. |
-| Abandon penalty | todo | Leaving does not change the stored record beyond whatever kills were already reported at match end. |
+| Skill rating | done | Only ranked Competitive results count toward Elo. The developer overlay shows the stored value. |
+| Map vote | partial | Ranked counts map preferences from queued players. No veto. |
+| 5v5 competitive queue | done | Ranked requires ten humans and a dedicated server. Both deathmatch modes are casual. |
+| Abandon penalty | partial | A ranked leaver forfeits after play starts. Teammates keep their ratings. There is no matchmaking cooldown. |
 
 ## Spectating and replay
 
@@ -210,12 +199,12 @@ Missing for a full roster: one short defender shotgun. The other generic slots i
 | --- | --- | --- |
 | Bans, roles, and audit log | done | Hub routes for account search, role changes, ban and unban, a settings table, and an audit log. The shell command `bootstrap-admin` promotes an account. The game client has no admin screen. |
 | Join authentication | done | Match join requires a hub ticket when the server is registered. A server started without a hub accepts the ticket string as a display name. |
-| Movement and fire checks | partial | The server copies a finite client position inside 5000 units and clamps speed to 60. Fire rate is applied on the server from the buttons it receives, on the rifle it spawned. |
-| TLS for the hub | todo | The hub listens with plain HTTP. Match traffic is plain UDP. |
+| Movement and fire checks | partial | The server owns movement and action timing. Input rate budgets remain open. |
+| TLS for the hub | done | Remote clients require HTTPS. Hub tickets supply a match certificate for QUIC. Loopback and isolated proxy backends can use HTTP. |
 | Rate limiting on hub auth | todo | Register and login have no attempt counter. Login still hashes a password when the account is missing, so a missing account costs the same as a wrong password. Passwords must be 8 to 128 characters and must not contain the username. |
 | Password reset | todo | Email is stored at registration. There is no reset route and no mail send. |
 | Email verification | partial | Register requires a string that contains `@` and is at least 5 characters. Nothing confirms the mailbox. |
-| Per-match report integrity | partial | `POST /v1/servers/{id}/report` requires the server key. The hub stores the kills, deaths, and win bit the server sends. It does not recompute them. The win bit is most kills, including in team modes. |
+| Per-match report integrity | partial | Ranked verifies the match process, all ten consumed seats and a consistent team result. The hub trusts the simulation on that server. |
 | Server capacity and spawn limits | partial | A match rejects a join at `max_players` (default 12). Find spawns another process when it sees no open server of that mode, starting at UDP 27015 and incrementing, with no cap on how many processes. |
 | Kick, map change, and live pause | todo | The process exits about 12 seconds after the match ends. There is no in-game kick or map change. |
 | Vote kick and vote map | todo | Not present. |
@@ -239,8 +228,8 @@ Each item is one issue. Order inside a phase is the suggested order, because lat
 1. Carry a primary and a secondary in the match, with a slot key for the secondary. Keep melee on 3.
 2. Make `open-strike-server` arm humans with the loadout gun and knife the client already sends for local play.
 3. Make match find require the requested map, and spawn a server when none is open on that map.
-4. Add free-for-all deathmatch to the local Play controls. The mode already exists.
-5. Record a team win from the team score in team modes. Keep most-kills for free-for-all.
+4. Review local and online deathmatch defaults together.
+5. Show team wins and individual Free for All wins in the profile.
 6. Add a scoreboard toggle with name, kills, deaths, and ping.
 7. Drive the HUD reload bar from the active gun's reload time.
 8. Split quiet walk from sprint, and apply standing, crouch, and airborne spread on the existing hitscan.
@@ -249,34 +238,32 @@ Each item is one issue. Order inside a phase is the suggested order, because lat
 
 ### Next
 
-11. Add a round state machine: freeze, live, end. No respawn during the live phase.
+11. Add a pre-round freeze for buying.
 12. Add a cash balance: start money, kill reward, round win, round loss. Show it on the HUD.
 13. Open a buy window during freeze that spends cash, including vest and helmet. Helmet changes the headshot multiplier. The vest meshes stay cosmetic.
-14. Mark plant volumes on Dust 2 and Mirage where the site callouts already are.
-15. Add bomb pickup, plant, timer, defuse, and explosion, and end the round from that.
-16. Add wingman: two per side, one site, short rounds, on one of the two current maps with the other site closed.
+14. Review site boundaries on all four competitive maps.
+15. Teach local bots to use the ranked plant and defuse rules.
+16. Review Wingman site selection across the map pool.
 17. Add a casual ruleset on the same bomb rules with a larger team and a shorter match.
-18. Give deathmatch a gun rotation on respawn once it is a local mode.
+18. Offer an optional deathmatch rotation on respawn.
 
 ### Later
 
-19. Add competitive rules on the bomb round: first to a round target, halftime side swap, overtime, a tactical pause, and surrender.
+19. Add team votes for ranked tactical pauses and surrender.
 20. Add a warmup and a side-pick before a competitive match.
-21. Add hostage rescue: hostage entities, pickup, a rescue zone, and a round win.
-22. Add arms race: a fixed weapon ladder, advance on a kill, demote on a melee kill.
+21. Expand local Rescue into an online mode.
+22. Add server support for the local Arms Race progression.
 23. Throw the five grenades: blind, smoke volume, explosive damage, fire patch, decoy sound.
 24. Add the taser and a faster defuse when the kit is carried.
 
-Items 25–29 come before any party queue or skill rating. A ranked result is only worth storing once the hub transport is protected and the server, not the client, decides positions and hits.
-
-25. Serve the hub with TLS. Session tokens currently travel in clear HTTP.
+25. Exercise certificate rotation and deployment recovery.
 26. Rate-limit hub register and login.
-27. Simulate movement on the server and rewind shots. Stop copying raw client positions.
+27. Add server-side rewind for latency compensation.
 28. Cap how many match processes find will spawn, and keep the per-match seat limit.
 29. Confirm the stored email address, and add a password reset.
-30. Add a party and a 5v5 queue on the hub.
-31. Update a skill rating from the match report, and show the stored record on Home.
-32. Add a map vote, and let find prefer a region and a lower ping.
+30. Add parties to the ranked queue.
+31. Monitor ranked match quality and tune queue expansion as the player pool grows.
+32. Extend map voting with vetoes and let find prefer a region and a lower ping.
 33. Let a disconnected player rejoin the same match with a new ticket before the seat is filled.
 34. Show the hub server list, and add a manual host and port connect.
 35. Add in-match text chat.
@@ -298,9 +285,6 @@ Items 25–29 come before any party queue or skill rating. A ranked result is on
 ## Open questions
 
 - Should the pre-match buy slots stay as favorites inside the in-round buy menu, or should that screen go away once cash exists?
-- Should the first bomb mode plant on Dust 2 and Mirage, or should it wait for an original layout with cleared licenses?
 - Where should round length, start money, and rewards live so they can be tuned without rewriting the mode?
-- Is wingman worth doing before 5v5 fill, given today's servers are 12-seat deathmatch rooms?
 - The fast compact pistol fires a single fast ray. Does parity need a real burst or auto mode on that slot?
 - Should public demos stay on generated audio until a recording has redistribution rights? The audio docs already say that. Confirm it still holds for competitive modes.
-- Should match UDP be encrypted in the same change as hub TLS?

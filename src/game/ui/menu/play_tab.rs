@@ -23,8 +23,11 @@ struct MatchDetails;
 struct StartPending(bool);
 #[derive(Component)]
 struct ModeButton(GameMode);
-#[derive(Component)]
-struct FindMatch;
+#[derive(Component, PartialEq, Eq)]
+enum FindMatch {
+    Casual,
+    Ranked,
+}
 #[derive(Component)]
 struct OnlineStatus;
 impl Plugin for PlayTabPlugin {
@@ -34,6 +37,7 @@ impl Plugin for PlayTabPlugin {
             start_button::animate.run_if(in_state(GameState::MainMenu)),
         )
         .init_resource::<StartPending>()
+        .add_systems(OnExit(MenuTab::Play), cancel_search)
         .add_plugins(UiMaterialPlugin::<StartButtonMaterial>::default())
         .add_systems(Startup, setup)
         .add_systems(
@@ -147,20 +151,27 @@ fn setup(
                         info.spawn((MatchDetails, label("", 16., WHITE)));
                         info.spawn((OnlineStatus, label("", 13., MUTED)));
                     });
-                footer
-                    .spawn((
-                        Button,
-                        FindMatch,
-                        Node {
-                            height: Val::Px(52.),
-                            width: Val::VMin(25.),
-                            border: UiRect::all(Val::Px(1.)),
-                            ..button()
-                        },
-                        BorderColor(MUTED.with_alpha(0.35)),
-                        BackgroundColor(GLASS),
-                    ))
-                    .with_child(label("FIND ONLINE", 16., WHITE));
+                for (kind, title) in [
+                    (FindMatch::Casual, "CASUAL ONLINE"),
+                    (FindMatch::Ranked, "RANKED"),
+                ] {
+                    footer
+                        .spawn((
+                            Button,
+                            kind,
+                            Node {
+                                height: Val::Px(52.),
+                                width: Val::VMin(20.),
+                                min_width: Val::Px(126.),
+                                padding: UiRect::axes(Val::Px(8.), Val::Px(10.)),
+                                border: UiRect::all(Val::Px(1.)),
+                                ..button()
+                            },
+                            BorderColor(MUTED.with_alpha(0.35)),
+                            BackgroundColor(GLASS),
+                        ))
+                        .with_child(label(title, 16., WHITE));
+                }
                 footer
                     .spawn((
                         StartGameButton,
@@ -281,6 +292,10 @@ fn details(config: Res<GameConfig>, mut labels: Query<&mut Text, With<MatchDetai
         _ => format!("{size}v{size}   /   Elimination rounds"),
     };
     for mut text in &mut labels {
+        if config.mode == GameMode::Competitive {
+            **text = format!("{}   /   5v5   /   First to 7, win by 2", config.map.name());
+            continue;
+        }
         **text = format!(
             "{}   /   {format}   /   {} bots",
             config.map.name(),
@@ -365,26 +380,48 @@ fn selected_cards(
     }
 }
 
+fn cancel_search(client: Option<ResMut<HubClient>>, mut forms: ResMut<HubForms>) {
+    if let Some(mut client) = client {
+        client.cancel_ranked(&mut forms);
+    }
+}
+
 fn online_buttons(
     client: Option<ResMut<HubClient>>,
     session: Res<HubSession>,
     health: Res<HubHealth>,
     mut forms: ResMut<HubForms>,
     config: Res<GameConfig>,
-    buttons: Query<&Interaction, (Changed<Interaction>, With<FindMatch>)>,
+    time: Res<Time<Real>>,
+    buttons: Query<(&Interaction, &FindMatch), Changed<Interaction>>,
 ) {
     let Some(mut client) = client else { return };
-    for interaction in &buttons {
+    for (interaction, kind) in &buttons {
         if *interaction != Interaction::Pressed {
             continue;
         }
-        if !config.mode.online() || !session.logged_in() || !health.online || forms.busy {
+        if *kind == FindMatch::Ranked && forms.ranked.as_ref().is_some_and(|q| !q.assigned) {
+            client.cancel_ranked(&mut forms);
+            return;
+        }
+        if (*kind == FindMatch::Ranked) != (config.mode == GameMode::Competitive)
+            || !config.mode.online()
+            || !session.logged_in()
+            || !health.online
+            || forms.busy
+        {
             continue;
         }
         forms.busy = true;
         forms.error = None;
         forms.version += 1;
-        client.find_match(config.mode.clone(), config.map);
+        match kind {
+            FindMatch::Casual => client.find_match(config.mode.clone(), config.map),
+            FindMatch::Ranked => {
+                forms.ranked =
+                    Some(client.start_ranked(&config.mode, config.map, time.elapsed_secs_f64()))
+            }
+        }
     }
 }
 fn online_status(
@@ -393,15 +430,22 @@ fn online_status(
     health: Res<HubHealth>,
     forms: Res<HubForms>,
     mut status: Query<&mut Text, With<OnlineStatus>>,
-    mut buttons: Query<(&Interaction, &Children, &mut BackgroundColor, &mut Node), With<FindMatch>>,
-    mut labels: Query<&mut TextColor>,
+    time: Res<Time<Real>>,
+    mut buttons: Query<(
+        &FindMatch,
+        &Interaction,
+        &Children,
+        &mut BackgroundColor,
+        &mut BorderColor,
+        &mut Node,
+    )>,
+    mut labels: Query<(&mut TextColor, &mut Text), Without<OnlineStatus>>,
 ) {
     let ready = config.mode.online() && session.logged_in() && health.online && !forms.busy;
     let message = if !config.mode.online() {
         match config.mode {
             GameMode::ArmsRace => "Advance with each elimination. Melee eliminations set your opponent back one stage.",
             GameMode::Rescue => "Guard the crew or escort them to the exit. Follow the gold radar marker.",
-            GameMode::Competitive => "Hold or reclaim a site. F6 tactical timeout  •  Hold F8 to surrender.",
             GameMode::Wingman => "Win five rounds at a single site. Teams switch sides after four rounds.",
             _ => "Stand inside an uncontested site to establish or reclaim a link.",
         }.into()
@@ -409,12 +453,26 @@ fn online_status(
         "Set a hub address to play online".to_string()
     } else if !health.online {
         "HUB OFFLINE".to_string()
+    } else if let Some(search) = &forms.ranked {
+        let secs = (time.elapsed_secs_f64() - search.started) as u64;
+        if search.assigned {
+            "Ranked match found • Starting server…".into()
+        } else {
+            format!(
+                "Ranked 5v5   /   {} queued   /   {:02}:{:02}   /   Map by vote",
+                search.queued,
+                secs / 60,
+                secs % 60
+            )
+        }
     } else if forms.busy {
         "Finding a match…".to_string()
     } else if !session.logged_in() {
         "Sign in from the sidebar to play online".to_string()
     } else if let Some(error) = &forms.error {
         error.clone()
+    } else if config.mode == GameMode::Competitive {
+        "Ranked 5v5   /   Plant or defuse   /   Ten players required".into()
     } else {
         String::new()
     };
@@ -423,8 +481,18 @@ fn online_status(
             **text = message.clone();
         }
     }
-    for (interaction, children, mut background, mut node) in &mut buttons {
-        node.display = if config.mode.online() {
+    for (kind, interaction, children, mut background, mut border, mut node) in &mut buttons {
+        let ranked = *kind == FindMatch::Ranked;
+        let cancel = ranked && forms.ranked.as_ref().is_some_and(|q| !q.assigned);
+        let ready = ready || cancel;
+        border.0 = if cancel {
+            ACCENT
+        } else if ranked && ready {
+            ICE
+        } else {
+            MUTED.with_alpha(0.35)
+        };
+        node.display = if config.mode.online() && ranked == (config.mode == GameMode::Competitive) {
             Display::Flex
         } else {
             Display::None
@@ -440,8 +508,26 @@ fn online_status(
             },
         ));
         for child in children.iter() {
-            if let Ok(mut color) = labels.get_mut(child) {
-                *color = TextColor(if ready { WHITE } else { MUTED.with_alpha(0.5) });
+            if let Ok((mut color, mut label)) = labels.get_mut(child) {
+                let title = if cancel {
+                    "CANCEL"
+                } else if ranked {
+                    "RANKED"
+                } else {
+                    "CASUAL ONLINE"
+                };
+                if label.as_str() != title {
+                    **label = title.into();
+                }
+                *color = TextColor(if !ready {
+                    MUTED.with_alpha(0.5)
+                } else if cancel {
+                    ACCENT
+                } else if ranked {
+                    ICE
+                } else {
+                    WHITE
+                });
             }
         }
     }

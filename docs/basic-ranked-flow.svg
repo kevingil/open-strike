@@ -1,0 +1,95 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="448" viewBox="0 0 1200 448" role="img" aria-labelledby="title description">
+  <title id="title">A worked example of a ranked 5v5 match</title>
+  <desc id="description">Ten players with ratings from 1400 to 1600 can play together once everyone has waited at least 20 seconds. The hub selects two teams averaging 1500. Red wins 7 to 4. The hub verifies the server report and adds 16 Elo to each Red player and subtracts 16 from each Blue player.</desc>
+  <defs>
+    <linearGradient id="area" x1="0" y1="0" x2="0" y2="1">
+      <stop stop-color="#5ddbd0" stop-opacity=".22"/>
+      <stop offset="1" stop-color="#5ddbd0" stop-opacity=".02"/>
+    </linearGradient>
+    <style>
+      text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif; font-variant-numeric: tabular-nums; fill: #f3f6fa }
+      .stage { font-size: 16px; font-weight: 650; letter-spacing: 2px; fill: #9cabbc }
+      .head { font-size: 27px; font-weight: 650; letter-spacing: -.5px }
+      .note { font-size: 19px; fill: #bfcbda }
+      .scale { font-size: 17px; fill: #9cabbc }
+      .team { font-size: 20px; font-weight: 650 }
+      .roster { font-size: 20px; font-weight: 500; text-anchor: middle }
+      .value { font-size: 24px; font-weight: 650; text-anchor: end }
+      .mint { fill: #61dfcd }
+      .red { fill: #ff8979 }
+      .blue { fill: #83b9ff }
+      .line { stroke: #2e3947; fill: none; stroke-width: 1.5 }
+    </style>
+    <g id="forward" fill="none" stroke="#718396" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M0 0h48m-7-6 7 6-7 6"/>
+    </g>
+  </defs>
+
+  <rect x="1" y="1" width="1198" height="446" rx="14" fill="#101720" stroke="#303b48" stroke-width="2"/>
+  <path class="line" d="M380 78v279M822 78v279M1 378h1198"/>
+  <use href="#forward" x="328" y="42"/>
+  <use href="#forward" x="770" y="42"/>
+
+  <!-- The example uses the full lobby spread, not distance from the mean. -->
+  <g transform="translate(36 0)">
+    <text class="stage" y="48"><tspan class="mint">01</tspan><tspan dx="14">SEARCH</tspan></text>
+    <text class="head" y="93">Find ten players</text>
+    <text class="note" y="130">Maximum Elo spread</text>
+    <g transform="translate(44 157)">
+      <path class="line" stroke-dasharray="3 5" d="M0 0h258M0 42h258M0 84h258M0 126h258"/>
+      <g class="scale" text-anchor="end">
+        <text class="scale" x="-10" y="6">400</text>
+        <text class="scale" x="-10" y="48">300</text>
+        <text class="scale mint" x="-10" y="90">200</text>
+        <text class="scale" x="-10" y="132">100</text>
+      </g>
+      <path fill="url(#area)" d="M0 126h43v-21h43V84h43V63h43V42h43V21h43V0v136H0Z"/>
+      <path d="M0 126h43v-21h43V84h43V63h43V42h43V21h43V0" fill="none" stroke="#61dfcd" stroke-width="3" stroke-linejoin="round"/>
+      <path d="M0 84h86v53" fill="none" stroke="#61dfcd" stroke-dasharray="4 4" stroke-width="1.5"/>
+      <circle cx="86" cy="84" r="7" stroke="#101720" stroke-width="3" fill="#61dfcd"/>
+      <g text-anchor="middle">
+        <text class="scale" y="162">0s</text>
+        <text class="scale mint" x="86" y="162">20s</text>
+        <text class="scale" x="172" y="162">40s</text>
+        <text class="scale" x="258" y="162">60s</text>
+      </g>
+    </g>
+    <text class="note" y="354">+50 Elo every 10 seconds</text>
+  </g>
+
+  <g transform="translate(416 0)">
+    <text class="stage" y="48"><tspan class="mint">02</tspan><tspan dx="14">TEAM SELECTION</tspan></text>
+    <text class="head" y="93">Balance the teams</text>
+    <text class="note" y="130">Player ratings before the match</text>
+    <text class="team red" y="174">Red</text>
+    <text class="team" x="370" y="174" text-anchor="end">1500 <tspan class="scale">average</tspan></text>
+    <rect y="187" width="370" height="44" rx="5" fill="#32242a"/>
+    <text class="roster" y="216"><tspan x="37">1400</tspan><tspan x="111">1420</tspan><tspan x="185">1520</tspan><tspan x="259">1560</tspan><tspan x="333">1600</tspan></text>
+    <text class="team blue" y="259">Blue</text>
+    <text class="team" x="370" y="259" text-anchor="end">1500 <tspan class="scale">average</tspan></text>
+    <rect y="272" width="370" height="44" rx="5" fill="#1b2d43"/>
+    <text class="roster" y="301"><tspan x="37">1440</tspan><tspan x="111">1460</tspan><tspan x="185">1480</tspan><tspan x="259">1540</tspan><tspan x="333">1580</tspan></text>
+    <text class="note" y="354">Predicted win chance · 50% each</text>
+  </g>
+
+  <g transform="translate(858 0)">
+    <text class="stage" y="48"><tspan class="mint">03</tspan><tspan dx="14">RESULT</tspan></text>
+    <text class="head" y="93">Update Elo</text>
+    <text class="note" y="130">Final score</text>
+    <text font-size="52" font-weight="650" y="195"><tspan class="red">7</tspan><tspan fill="#687a8f"> – </tspan><tspan class="blue">4</tspan></text>
+    <text class="team red" x="306" y="191" text-anchor="end">Red wins</text>
+    <path class="line" d="M0 218H306"/>
+    <text class="note" y="259">Each Red player</text>
+    <text class="value red" x="306" y="259">+16</text>
+    <text class="note" y="303">Each Blue player</text>
+    <text class="value blue" x="306" y="303">−16</text>
+    <text class="note" y="354">Kills have no effect on Elo.</text>
+  </g>
+  <g transform="translate(0 419)">
+    <text class="note" x="36"><tspan class="mint" font-weight="600">Hub</tspan> selects the roster</text>
+    <use href="#forward" x="283" y="-6"/>
+    <text class="note" x="370"><tspan fill="#f3f6fa" font-weight="600">Game server</tspan> reports the outcome</text>
+    <use href="#forward" x="710" y="-6"/>
+    <text class="note" x="790"><tspan class="mint" font-weight="600">Hub</tspan> verifies and saves all ten ratings</text>
+  </g>
+</svg>

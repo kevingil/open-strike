@@ -175,6 +175,7 @@ impl Combatant {
 
 #[derive(Component, Default)]
 pub struct ActorIntent {
+    pub interact: bool,
     pub fire: bool,
     pub reload: bool,
     pub selection: Option<crate::game::weapons::WeaponSelection>,
@@ -182,6 +183,7 @@ pub struct ActorIntent {
 
 #[derive(Resource, Default)]
 pub struct MatchSession {
+    pub waiting: bool,
     /// Team totals in TDM, the two highest individual scores in DM.
     pub score: [u32; 2],
     pub practice_hits: u32,
@@ -228,8 +230,9 @@ impl Plugin for MatchPlugin {
             // A frame may have several fixed ticks before Finished takes effect.
             .configure_sets(
                 FixedUpdate,
-                SimulationSet::Combat
-                    .run_if(|session: Res<MatchSession>| session.result.is_empty()),
+                SimulationSet::Combat.run_if(|session: Res<MatchSession>| {
+                    !session.waiting && session.result.is_empty()
+                }),
             )
             .add_systems(OnEnter(GameState::Loading), reset_match)
             .add_systems(
@@ -264,7 +267,7 @@ pub fn update_match(
         &mut ActorIntent,
     )>,
 ) {
-    if config.mode.rounds() || !session.result.is_empty() {
+    if session.waiting || config.mode.rounds() || !session.result.is_empty() {
         return;
     }
     let dt = time.delta_secs();

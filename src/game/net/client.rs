@@ -1,7 +1,12 @@
-//! Match client. Joins a server with a hub ticket, reports the local actor's inputs and
-//! position every tick, mirrors every other actor from snapshots and replays events
+//! Match client. Joins a server with a hub ticket, sends local inputs
+//! every tick, mirrors every other actor from snapshots and replays events
 //! (kills, shots) into the same local systems the offline game uses.
-use super::{proto::*, role_is, NetRole};
+use super::{
+    proto::*,
+    role_is,
+    transport::{Peer, Wire},
+    NetRole,
+};
 use crate::game::{
     assets::GameAssets,
     config::{GameConfig, MatchSettings, PlayerLoadout, PlayerSettings, WeaponId},
@@ -16,10 +21,7 @@ use crate::game::{
 use bevy::prelude::*;
 use bevy_fps_controller::controller::{FpsController, FpsControllerInput};
 use bevy_rapier3d::prelude::*;
-use std::{
-    collections::HashMap,
-    net::{SocketAddr, ToSocketAddrs, UdpSocket},
-};
+use std::{collections::HashMap, net::ToSocketAddrs};
 
 #[derive(Clone, Debug)]
 pub struct WelcomeInfo {
@@ -41,8 +43,7 @@ enum ConnState {
 
 #[derive(Resource)]
 pub struct ClientNet {
-    socket: UdpSocket,
-    server: SocketAddr,
+    socket: Wire,
     ticket: String,
     name: String,
     state: ConnState,
@@ -52,6 +53,7 @@ pub struct ClientNet {
     dirty: bool,
     next_event: Option<u32>,
     input_seq: u32,
+    prediction: std::collections::VecDeque<(u32, Vec3)>,
     puppets: HashMap<u32, Entity>,
     buffer: Vec<u8>,
     pub finished: Option<(String, [u32; 2])>,
@@ -62,17 +64,21 @@ pub struct ClientNet {
 }
 
 impl ClientNet {
-    pub fn connect(host: &str, port: u16, ticket: String, name: String) -> Result<Self, String> {
+    pub fn connect(
+        host: &str,
+        port: u16,
+        ticket: String,
+        name: String,
+        certificate: Vec<u8>,
+    ) -> Result<Self, String> {
         let server = (host, port)
             .to_socket_addrs()
             .map_err(|e| e.to_string())?
-            .next()
+            .find(|a| a.is_ipv4())
             .ok_or_else(|| format!("cannot resolve {host}"))?;
-        let socket = UdpSocket::bind("0.0.0.0:0").map_err(|e| e.to_string())?;
-        socket.set_nonblocking(true).map_err(|e| e.to_string())?;
+        let socket = Wire::connect(server, certificate)?;
         Ok(Self {
             socket,
-            server,
             ticket,
             name,
             state: ConnState::Connecting,
@@ -82,6 +88,7 @@ impl ClientNet {
             dirty: false,
             next_event: None,
             input_seq: 0,
+            prediction: default(),
             puppets: HashMap::new(),
             buffer: vec![0; MAX_DATAGRAM],
             finished: None,
@@ -110,7 +117,7 @@ impl ClientNet {
         self.welcome().map(|w| w.net_id).unwrap_or(0)
     }
     fn send(&self, message: &ClientMessage) {
-        let _ = self.socket.send_to(&encode(message), self.server);
+        self.socket.send_to(&encode(message), Peer::Connection(0));
     }
     pub fn player_count(&self) -> usize {
         self.latest.as_ref().map(|s| s.actors.len()).unwrap_or(0)
@@ -191,7 +198,7 @@ fn pump(
                 name: net.name.clone(),
             };
             let bytes = encode(&(join, KitCodes::offer(&loadout)));
-            let _ = net.socket.send_to(&bytes, net.server);
+            net.socket.send_to(&bytes, Peer::Connection(0));
         } else if net.welcomed() && *state.get() != GameState::Playing {
             net.send(&ClientMessage::Ping);
         }
@@ -201,7 +208,7 @@ fn pump(
             Ok(r) => r,
             Err(_) => break,
         };
-        if addr != net.server {
+        if addr != Peer::Connection(0) {
             continue;
         }
         let bytes = net.buffer[..len].to_vec();
@@ -227,7 +234,7 @@ fn pump(
                         );
                         continue;
                     }
-                    // An unextended v2 server always spawns the same default kit.
+                    // Use the server's default kit when the offer is absent.
                     let (primary, melee) = decode::<(ServerMessage, KitCodes)>(&bytes)
                         .map(|(_, kit)| kit.resolve(team))
                         .unwrap_or((WeaponId::AK47, WeaponId::DefaultKnife));
@@ -315,6 +322,7 @@ fn spawn_local(
 
 #[allow(clippy::too_many_arguments)]
 fn apply_snapshot(
+    mut round: ResMut<crate::game::matchplay::rounds::RoundState>,
     mut commands: Commands,
     mut net: ResMut<ClientNet>,
     assets: Res<GameAssets>,
@@ -359,6 +367,11 @@ fn apply_snapshot(
         return;
     };
     let mine = net.my_net_id();
+    // The server keeps the clock at zero until all ranked seats are ready.
+    if let Some(state) = snapshot.round {
+        *round = state;
+    }
+    session.waiting = snapshot.elapsed == 0.;
     session.elapsed = snapshot.elapsed;
     session.score = snapshot.score;
     let mut seen: Vec<u32> = Vec::with_capacity(snapshot.actors.len());
@@ -385,6 +398,31 @@ fn apply_snapshot(
             actor.respawn_remaining = state.respawn_remaining;
             actor.protection_remaining = state.protection_remaining;
             actor.team = state.team;
+            // Compare the authoritative position with the prediction for the
+            // acknowledged input, preserving movement since that input.
+            if session.waiting || actor.respawn_seq != state.respawn_seq || !actor.alive() {
+                net.prediction.clear();
+                transform.translation = state.position;
+                velocity.linvel = Vec3::ZERO;
+            } else if let Some(index) = net
+                .prediction
+                .iter()
+                .position(|(seq, _)| *seq == state.input_ack)
+            {
+                let delta = state.position - net.prediction[index].1;
+                net.prediction.drain(..=index);
+                transform.translation += delta;
+                for (_, predicted) in net.prediction.iter_mut() {
+                    *predicted += delta;
+                }
+                if delta.length_squared() > 0.25 {
+                    velocity.linvel = state.velocity;
+                }
+            } else if transform.translation.distance_squared(state.position) > 4. {
+                net.prediction.clear();
+                transform.translation = state.position;
+                velocity.linvel = state.velocity;
+            }
             if actor.respawn_seq != state.respawn_seq {
                 actor.respawn_seq = state.respawn_seq;
                 transform.translation = state.position;
@@ -628,27 +666,28 @@ fn send_input(
         (
             &Combatant,
             &Transform,
-            &Velocity,
             &FpsControllerInput,
-            &FpsController,
             &ActorIntent,
             &WeaponState,
         ),
         With<LocalPlayer>,
     >,
 ) {
-    let Ok((actor, transform, velocity, input, controller, intent, weapon)) = local.single() else {
+    let Ok((actor, transform, input, intent, weapon)) = local.single() else {
         return;
     };
     net.input_seq = net.input_seq.wrapping_add(1);
+    let seq = net.input_seq;
+    if net.prediction.len() >= 128 {
+        net.prediction.pop_front();
+    }
+    net.prediction.push_back((seq, transform.translation));
     let message = ClientMessage::Input(PlayerInput {
-        seq: net.input_seq,
+        seq,
         respawn_ack: actor.respawn_seq,
-        position: transform.translation,
-        velocity: velocity.linvel,
         yaw: input.yaw,
         pitch: input.pitch,
-        height: controller.height,
+        interact: intent.interact,
         movement: input.movement,
         crouch: input.crouch,
         sprint: input.sprint,

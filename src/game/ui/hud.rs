@@ -455,6 +455,7 @@ fn update(
                     };
                     format!("{:02}:{:02}", seconds / 60, seconds % 60)
                 }
+                Label::Score if session.waiting => "WAITING FOR PLAYERS".into(),
                 Label::Score => match config.mode {
                     GameMode::Freemode => format!("STREAK   {}", session.practice_streak),
                     GameMode::Deathmatch => {
@@ -469,7 +470,7 @@ fn update(
                         "RED  {}   /   {}  BLUE     •     {}",
                         session.score[0],
                         session.score[1],
-                        round.status(actor.team)
+                        round.status(actor.team, actor.slot)
                     ),
                     _ => format!("{} : {}", session.score[0], session.score[1]),
                 },

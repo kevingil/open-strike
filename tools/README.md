@@ -89,8 +89,8 @@ While a match is running, the page exposes `window.__openStrike` with `state`, `
 
 Not in this build:
 
-- Match traffic is still a UDP socket in the native client. A browser client needs WebTransport or WebRTC. Snapshots are bincode messages up to 60,000 bytes and keep up to 64 events; a browser datagram is about 1,200 bytes, so a live snapshot has to be split or shrunk.
-- The hub client needs HTTPS and CORS. This build does not send hub HTTP.
+- The native client uses QUIC for hub matches. A browser client needs WebTransport or WebRTC. Snapshots are bincode messages up to 60,000 bytes and keep up to 64 events; a browser datagram is about 1,200 bytes, so a live snapshot has to be split or shrunk.
+- Browser hub access still needs a web client and CORS configuration.
 - Persistent accounts need browser storage.
 - Meshes and textures are still uncompressed GLBs. meshopt, Draco, and KTX2, plus streaming, are what make the download smaller.
 - This target is `wasm32-unknown-unknown` without atomics or shared memory, so Rust threads do not run. A threaded build needs those link flags plus cross-origin isolation. Bevy's own `multi_threaded` default stays on in the dependency and does not create a wasm worker pool in this build.
@@ -106,7 +106,7 @@ Run from the repository so `assets/` resolves. Generated GLBs are included under
 - `src/game/matchplay/` owns health, armor, teams, deaths, score, spawn protection and respawn. `src/game/weapons/` owns accepted shots, cadence, ammo, reload, hit queries and presentation events.
 - `src/game/player/animation.rs` binds per-skin clips and blends upper-body actions independently of lower-body locomotion. The Rescue crew uses the same skeleton with full-body movement and no equipment. Cosmetic meshes follow logical bodies; damage zones belong to the logical actors. First-person arms/weapon use a separate camera and render layer.
 - `src/game/ui/` reads state for the HUD. Radar derives from map navigation and authored callouts. Sound and visual effects consume accepted gameplay actions.
-- Human networking is v2: add stable network IDs, remote intent validation, authoritative snapshots and prediction/reconciliation at these boundaries. Current Bevy entity IDs and local events are not a network protocol.
+- `src/game/net/` owns the v3 protocol, network IDs, remote input validation, snapshots and client prediction.
 
 Dust2 uses authored spawns, callouts and patrol destinations. A collision-checked graph is generated at load time, including floor layers under bridges. Bots use graph paths, line of sight, reaction delay and local passing behavior; they fire, reload and respawn through the same systems as the human.
 
@@ -181,6 +181,7 @@ and the game client. Everything is configured from the client; there is no web d
 Docker is the default local-dev path. The playable client stays on the host.
 
 ```sh
+export STRIKE_SERVER_KEY="$(openssl rand -hex 32)"
 docker compose up --build
 STRIKE_HUB_URL=http://127.0.0.1:7777 cargo run --locked --bin open-strike
 ```
@@ -189,7 +190,7 @@ STRIKE_HUB_URL=http://127.0.0.1:7777 cargo run --locked --bin open-strike
 server. Promote an account with `docker compose exec hub ./strike-hub bootstrap-admin <username>`.
 Start only the hub with `docker compose up hub`.
 
-One machine (hub TCP 7777 and match UDP 27015 in the same process tree), then a
+One machine (hub TCP 7777, casual UDP 27015 and ranked UDP 27016), then a
 host/friend pair:
 
 ```sh
@@ -213,7 +214,7 @@ To run the same processes on the host:
 cargo build --locked --bin open-strike-server
 
 # Hub: SQLite file on localhost
-STRIKE_HUB_DB=hub.db STRIKE_HUB_LISTEN=127.0.0.1:7777 STRIKE_SERVER_KEY=dev \
+STRIKE_HUB_DB=hub.db STRIKE_HUB_LISTEN=127.0.0.1:7777 \
 STRIKE_SERVER_BIN=target/debug/open-strike-server STRIKE_SERVER_HOST=127.0.0.1 \
 cargo run --locked -p strike-hub
 
@@ -228,17 +229,60 @@ account after the first registrant:
 STRIKE_HUB_DB=hub.db cargo run --locked -p strike-hub -- bootstrap-admin <username>
 ```
 
+### Ranked matchmaking
+
+Sign in, open **Play**, choose **Competitive** and select **Ranked**. The hub waits for ten people and reserves five seats per side. Team Deathmatch and Free for All are casual only. Friends cannot join a ranked server directly. Local Competitive still uses site capture for bot practice.
+
+| [Ranked Competitive](../docs/screenshots/competitive-5v5.png) | [Casual Team Deathmatch](../docs/screenshots/casual-tdm.png) |
+| --- | --- |
+| ![Competitive queue](../docs/screenshots/competitive-5v5.png) | ![Casual queue](../docs/screenshots/casual-tdm.png) |
+
+**Search.** Each player starts with a maximum lobby spread of 100 Elo. It grows by 50 every 10 seconds to a maximum of 400. The difference between the highest and lowest ratings must fit every player’s limit. The hub checks all 252 ways to assign five of the ten players to one side and chooses the smallest difference in average Elo. Map preferences count as votes, with ties decided by the earliest voter among the tied maps. If the full roster fails to load within 90 seconds, the server cancels without rating changes.
+
+**Rounds.** The attacking team starts with one carrier. A teammate can recover the dropped objective by moving over it. Hold **E** for three seconds at a site to plant. The defending team then has 30 seconds to defuse by holding **E** nearby for four seconds. Leaving range or releasing the key resets progress. Players return at the next round. Sides switch after round six and alternate in overtime. A team needs seven or more rounds and a two-round lead.
+
+**Rating.** Each account starts at 1500. Given the two teams’ pre-match averages, the expected win probability is `1 / (1 + 10^((opponent - team) / 400))`. Each player’s change is `32 × (result - expected)`, where a win scores 1 and a loss 0. Equally matched teams gain or lose 16 points per player. Individual kills do not change Elo. Leaving after play starts forfeits the match. Only the leaver loses points, and the other side splits that loss equally.
+
+The hub verifies single-use tickets and accepts a complete result once from the assigned match process. A SQLite transaction records all ten players’ stats and Elo history. Only Competitive history counts. **F3** shows the signed-in account’s rating and match count when both the hub and client use debug builds or opt into `--features dev-tools`. Standard release hubs omit the rating endpoint.
+
+The stack hosts one ranked match at a time by default. Set `STRIKE_RANKED_BIN` to the server executable or use `STRIKE_SERVER_BIN` for both queues. To increase capacity, raise `STRIKE_RANKED_SERVERS` and expose that many consecutive UDP ports starting at `STRIKE_RANKED_PORT` (default 27016). Keep them separate from casual ports.
+
+The design draws on [Valve's team balance goal](https://blog.counter-strike.net/2012/10/5565/), [Riot's distinction between matchmaking skill and displayed rank](https://playvalorant.com/en-us/news/dev/ask-valorant-rank-rating-edition/) and [wait-based search expansion](https://docs.aws.amazon.com/gameliftservers/latest/flexmatchguide/match-rulesets-components-expansion.html). Open Strike calculates ratings locally. The formula and queue settings are specific to this project.
+
+#### Where the ranked rules live
+
+The hub owns the queue and ratings. The game server receives a match assignment and checks each ticket with the hub to learn the player’s team. It never needs a player’s rating.
+
+| Responsibility | Code | Boundary |
+| --- | --- | --- |
+| Search | [Queue](../crates/strike-hub/src/ranked/queue.rs) | Queue entries track wait time, map vote and pre-match Elo. Each search keeps its own limit. |
+| Team and map selection | [Lobby](../crates/strike-hub/src/ranked/lobby.rs) | A full group of ten produces two teams of five. Map votes are independent of team assignments. |
+| Server allocation | [Ranked lifecycle](../crates/strike-hub/src/ranked.rs) | Reserve a free port and start a process before removing players from the queue. Cancelling before the first ticket restores the other nine searches with their original wait times. |
+| Match play | [Server](../src/game/net/server.rs) and [rounds](../src/game/matchplay/rounds.rs) | Run the match and report the result for each account. |
+| Result checks | [API](../crates/strike-hub/src/ranked/api.rs) and [results](../crates/strike-hub/src/ranked/results.rs) | Authenticate the assigned server, match the report to the roster and verify a single winning team. |
+| Skill calculation | [Elo](../crates/strike-hub/src/ranked/rating.rs) | Compute changes from team assignments, pre-match ratings, winner and any forfeit. |
+| Durable history | [SQLite](../crates/strike-hub/src/ranked/store.rs) | Verify consumed tickets and commit all ten players’ stats and ratings together. |
+
 ### LAN / public hub
 
+Upgrade the hub, match servers and native clients together for protocol v3. Remote clients require HTTPS. For a hub that terminates TLS directly, replace the example hostname, certificate paths and advertised IPv4 address below.
+
 ```sh
-# Hub: SQLite file, plain HTTP, spawns a match server per game when STRIKE_SERVER_BIN is set.
-STRIKE_HUB_DB=hub.db STRIKE_HUB_LISTEN=0.0.0.0:7777 STRIKE_SERVER_KEY=change-me \
-STRIKE_SERVER_BIN=target/debug/open-strike-server STRIKE_SERVER_HOST=<public ip> \
+export STRIKE_HUB_URL=https://hub.example.com:7777
+STRIKE_HUB_DB=hub.db STRIKE_HUB_LISTEN=0.0.0.0:7777 \
+STRIKE_TLS_CERT=/etc/strike/fullchain.pem STRIKE_TLS_KEY=/etc/strike/key.pem \
+STRIKE_SERVER_BIN=target/debug/open-strike-server STRIKE_SERVER_HOST=192.0.2.10 \
 cargo run --locked -p strike-hub
 
-# Client: point it at the hub, then sign in or create an account from the sidebar.
-STRIKE_HUB_URL=http://<hub ip>:7777 cargo run --locked --bin open-strike
+# On the player's machine
+STRIKE_HUB_URL=https://hub.example.com:7777 cargo run --locked --bin open-strike
 ```
+
+Use a certificate valid for the hub hostname. With a private CA, set `STRIKE_HUB_CA` to its PEM file on native clients and game servers. The hub spawns servers with the same hub URL, so it must also be reachable from the host. For separately managed casual servers, set the same random `STRIKE_SERVER_KEY` on the hub and server.
+
+HTTP is limited to loopback by default. The local Compose files publish the hub only on 127.0.0.1. Inside an isolated network or behind a TLS proxy, `STRIKE_PRIVATE_HTTP=1` allows a private HTTP listener and server callbacks. Never expose that listener publicly. This flag does not enable remote HTTP for players. In `fly.toml`, Fly terminates TLS on TCP 443 and forwards to the internal hub on 7777. Set the client URL to `https://open-strike.fly.dev` for that app.
+
+Hub games use QUIC over UDP. Each game process generates a certificate and registers it with the hub. Clients trust that certificate for their assigned match. Allow UDP 27015 for the default casual server and 27016 for ranked. The server simulates movement and collisions, ignores stale inputs and sends acknowledged snapshots for client reconciliation. A server launched without a hub uses unauthenticated raw UDP for isolated development only.
 
 The first account registered on an empty hub becomes its administrator. Accounts have a
 username, an email (for recovery) and an argon2-hashed password; login accepts either the
@@ -275,6 +319,41 @@ CSRS_AUTOSTART=1 CSRS_LIFECYCLE=1 CSRS_CAPTURE=/tmp/lifecycle.png CSRS_EXIT_AFTE
 
 `CSRS_BOT_PLAYER=1` lets the normal bot controller drive the local actor for a full-match walkthrough. `CSRS_MATCH_SECONDS` and `CSRS_SCORE_LIMIT` shorten that walkthrough. `CSRS_INVALID_ASSET=1` deliberately requests a missing required asset; `CSRS_FAILURE_RECOVERY=1` replaces that diagnostic reference and retries. `CSRS_DEBUG=1` enables scene inspection, animation selection and color grading. Set `CSRS_OBSERVER=1` for a third-person preview or `CSRS_OBSERVER=crew` to follow the rescue objective. Both hide the first-person overlay.
 
+### Reproduce the Dev Tools gallery
+
+Run these commands from the repository root on a desktop with a GPU. They use the native screenshot API and an isolated local profile. Each run exits after saving its capture.
+
+```sh
+(
+  out=$(mktemp -d)
+  mkdir -p "$out/frames"
+  echo "Saving captures in $out"
+  export STRIKE_LOCAL_DB="$out/dev.db" CSRS_WIDTH=1280 CSRS_HEIGHT=720
+
+  CSRS_DEBUG=1 CSRS_CAPTURE_AT=4 CSRS_EXIT_AFTER=6 \
+    CSRS_CAPTURE="$out/inspector.png" cargo run --locked --bin open-strike
+
+  export CSRS_AUTOSTART=1 CSRS_CAPTURE_AT=6 CSRS_EXIT_AFTER=8
+  CSRS_TELEMETRY=1 CSRS_MAP=inferno CSRS_MODE=wingman \
+    CSRS_CAPTURE="$out/timings.png" cargo run --locked --bin open-strike
+
+  RUST_LOG=open_strike::game::debug=info CSRS_TELEMETRY=1 CSRS_MAP=mirage \
+    CSRS_MODE=tdm CSRS_OBSERVER=mirage-mid CSRS_HIDE_HUD=1 \
+    CSRS_CAPTURE_AT=14 CSRS_EXIT_AFTER=16 CSRS_CAPTURE="$out/mirage.png" \
+    cargo run --locked --bin open-strike >"$out/mirage.log" 2>&1
+
+  CSRS_DEMO=1 CSRS_MAP=warehouse CSRS_OBSERVER=side CSRS_HIDE_HUD=1 \
+    CSRS_WEAPON_CAPTURE="$out/frames" CSRS_CAPTURE_AT=10 CSRS_EXIT_AFTER=12 \
+    CSRS_CAPTURE="$out/side.png" cargo run --locked --bin open-strike
+)
+```
+
+To follow the [agent review loop](../README.md#agent-dev-tools), keep the first output directory as the baseline. Run the same commands after a change. Each run creates a separate directory.
+
+- Compare `mirage.png` across runs for lighting and geometry changes. The camera stays fixed, but actors can move.
+- Check the `Frame timing` line in each `mirage.log` for the sample count, median (p50) and 95th percentile (p95). If the scene is still loading or there are too few samples, increase both `CSRS_CAPTURE_AT` and `CSRS_EXIT_AFTER` for both runs.
+- Compare the same animation phase across runs. The gallery uses `frames/removed.png` from the scripted sequence.
+
 ### Capture the README walkthrough
 
 The existing menu scenario walks through Home, Inventory, Load Out, map selection,
@@ -292,10 +371,9 @@ After the log reports `MENU_SCENARIO passed`, copy the walkthrough captures:
 
 ```sh
 mkdir -p docs/screenshots
-cp /private/tmp/csrs-menu-home.png docs/screenshots/menu.png
+cp /private/tmp/csrs-menu-home.png docs/screenshots/home-inferno.png
 cp /private/tmp/csrs-menu-inventory.png docs/screenshots/inventory.png
 cp /private/tmp/csrs-menu-loadout.png docs/screenshots/loadout.png
-cp /private/tmp/csrs-menu-play.png docs/screenshots/maps.png
 cp /private/tmp/csrs-menu-hud.png docs/screenshots/gameplay-dust2.png
 ```
 
@@ -371,8 +449,7 @@ Committed outputs are `assets/generated/equipment/{key}.glb` and
 categories use those cards; Load Out shows the fixed equipment for the selected
 side. Defuse kit is defender-only, bomb is attacker-only. Kevlar and helmets are
 inventory presentation only: they are separate from `WeaponId`, never equipped
-as held weapons, and never attached to character models. This imports assets and
-menu presentation; grenade, Zeus, and bomb/defuse gameplay mechanics are not added.
+as held weapons, and never attached to character models. Ranked objectives are managed by the round system independently of these inventory cards.
 
 For native UI inspection, combine `CSRS_CAPTURE` and
 `CSRS_CAPTURE_INVENTORY=1` with `CSRS_INVENTORY_CATEGORY=equipment|grenades`.

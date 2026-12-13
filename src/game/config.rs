@@ -116,7 +116,10 @@ impl GameMode {
     }
 
     pub fn online(&self) -> bool {
-        matches!(self, Self::TeamDeathmatch | Self::Deathmatch)
+        matches!(
+            self,
+            Self::TeamDeathmatch | Self::Deathmatch | Self::Competitive
+        )
     }
 
     pub fn free_for_all(&self) -> bool {
