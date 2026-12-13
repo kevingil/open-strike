@@ -110,9 +110,35 @@ flowchart LR
 
 ### Skill Based Ranked Match Making
 
-**Competitive is the only ranked mode.** Ten players form two teams of five. The Terrorists (T) carry the bomb to either site and try to plant it. The Counter-Terrorists (CT) defend both sites and can defuse a planted bomb. There are no mid-round respawns. Teams switch sides after six rounds. The first team to reach seven rounds with a two-round lead wins, with overtime if needed.
+**Competitive is the only ranked mode.** Ten players compete in 5v5 T vs CT plant-and-defuse rounds. Teams switch sides after six rounds. The first team to reach seven rounds with a two-round lead wins, with overtime if needed.
 
-The hub uses one hidden Elo rating per account. It looks for players of similar skill and gradually widens the search while everyone waits. It always requires ten human players. The most popular map wins the vote, and the hub chooses the team split with the closest average ratings.
+The hub uses each player’s hidden Elo to find a match. The gap between the highest and lowest ratings in the lobby must fit every player’s search limit.
+
+```mermaid
+flowchart TD
+    Q["Queue with saved Elo<br/>New players start at 1500<br/>Initial gap limit · 100 Elo"]
+    F{"10 players within<br/>everyone’s limit?"}
+    W["Keep searching<br/>+50 Elo every 10 seconds<br/>Limit caps at 400 Elo"]
+    B["Compare 252 ways to split<br/>the lobby into two teams<br/>Pick the closest averages"]
+    M["Play 5v5 on the map<br/>with the most votes"]
+    U["Compare the result with<br/>the expected win chance<br/>from both team averages"]
+    S[("Save all 10 Elo updates")]
+
+    Q --> F
+    F -->|No| W --> F
+    F -->|Yes| B --> M
+    M -->|Verified result| U --> S
+    S -.->|Next match| Q
+
+    classDef search fill:#192c3a,stroke:#55dace,color:#ffffff
+    classDef match fill:#352327,stroke:#ff6048,color:#ffffff
+    classDef rating fill:#222936,stroke:#8995ac,color:#ffffff
+    class Q,F,W search
+    class B,M match
+    class U,S rating
+```
+
+For example, when two equally rated teams finish a match, each winner gains 16 Elo and each loser drops 16. An upset moves ratings more. Individual kills do not affect Elo.
 
 Only ranked match results change Elo. Team Deathmatch, Free for All, friend joins and local games never affect it. Recorded Elo is visible only in developer mode. See [rating calculations and server settings](tools/README.md#ranked-matchmaking).
 
