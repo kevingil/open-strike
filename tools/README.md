@@ -348,7 +348,7 @@ Run these commands from the repository root on a desktop with a GPU. They use th
 )
 ```
 
-To follow the [agent review loop](../README.md#dev-tools), keep the first output directory as the baseline. Run the same commands after a change. Each run creates a separate directory.
+To follow the [agent review loop](../README.md#agent-dev-tools), keep the first output directory as the baseline. Run the same commands after a change. Each run creates a separate directory.
 
 - Compare `mirage.png` across runs for lighting and geometry changes. The camera stays fixed, but actors can move.
 - Check the `Frame timing` line in each `mirage.log` for the sample count, median (p50) and 95th percentile (p95). If the scene is still loading or there are too few samples, increase both `CSRS_CAPTURE_AT` and `CSRS_EXIT_AFTER` for both runs.

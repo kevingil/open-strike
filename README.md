@@ -41,24 +41,6 @@ The catalog includes 33 guns and seven knives. First-person arms and third-perso
 
 [Compare first-person and third-person poses](docs/screenshots/pose-comparison.jpg)
 
-## Dev Tools
-
-An agent runs the same scene before and after a change. The game saves screenshots and logs frame times so the agent can check visual changes and performance together.
-
-[![Agent review loop. Fix the camera and capture time, run the native game, compare the PNG and timing log with the baseline, then revise and rerun or share the results.](docs/dev-tools-loop.svg)](docs/dev-tools-loop.svg)
-
-| Scene inspector | Live telemetry |
-| :---: | :---: |
-| [![Home scene inspector showing character transforms, animation selection and color grading](docs/screenshots/dev-scene-inspector.png)](docs/screenshots/dev-scene-inspector.png) | [![Inferno Wingman showing frame timings, actor count and navigation nodes](docs/screenshots/dev-frame-timings.png)](docs/screenshots/dev-frame-timings.png) |
-| Inspect character poses and color grading. | Check frame times and actor counts. |
-| **Fixed camera** | **Animation capture** |
-| [![Mirage Mid captured from the fixed observer camera with telemetry enabled](docs/screenshots/dev-mirage-camera.png)](docs/screenshots/dev-mirage-camera.png) | [![Side view of a scripted animation frame in the Warehouse](docs/screenshots/dev-animation-frame.png)](docs/screenshots/dev-animation-frame.png) |
-| Compare map edits from one viewpoint. | Check hand placement frame by frame. |
-
-Native debug builds include these tools. Release builds omit them unless you enable `--features dev-tools`.
-
-[Reproduce these captures](tools/README.md#reproduce-the-dev-tools-gallery) · [Review the full animation catalog](tools/README.md#animation-review)
-
 ## Run it yourself
 
 Install Rust with [rustup](https://rustup.rs/) and [Git LFS](https://git-lfs.com/). The native client needs a GPU and a desktop window. Local matches work without an account or server.
@@ -78,7 +60,25 @@ STRIKE_SERVER_MAP=inferno tools/run-stack.sh --detach
 STRIKE_HUB_URL=http://127.0.0.1:7777 cargo run --locked --bin open-strike
 ```
 
-### Networking
+## Agent Dev Tools
+
+To build animations and 3D models or test player behavior, an agent can run the same scene before and after a change. The game saves screenshots and logs frame times so the agent can compare both runs.
+
+[![Agent review loop. Fix the camera and capture time, run the native game, compare the PNG and timing log with the baseline, then revise and rerun or share the results.](docs/dev-tools-loop.svg)](docs/dev-tools-loop.svg)
+
+| Scene inspector | Live telemetry |
+| :---: | :---: |
+| [![Home scene inspector showing character transforms, animation selection and color grading](docs/screenshots/dev-scene-inspector.png)](docs/screenshots/dev-scene-inspector.png) | [![Inferno Wingman showing frame timings, actor count and navigation nodes](docs/screenshots/dev-frame-timings.png)](docs/screenshots/dev-frame-timings.png) |
+| Inspect character poses and color grading. | Check frame times and actor counts. |
+| **Fixed camera** | **Animation capture** |
+| [![Mirage Mid captured from the fixed observer camera with telemetry enabled](docs/screenshots/dev-mirage-camera.png)](docs/screenshots/dev-mirage-camera.png) | [![Side view of a scripted animation frame in the Warehouse](docs/screenshots/dev-animation-frame.png)](docs/screenshots/dev-animation-frame.png) |
+| Compare map edits from one viewpoint. | Check hand placement frame by frame. |
+
+Native debug builds include these tools. Release builds omit them unless you enable `--features dev-tools`.
+
+[Reproduce these captures](tools/README.md#reproduce-the-dev-tools-gallery) · [Review the full animation catalog](tools/README.md#animation-review)
+
+## Networking
 
 The desktop client signs in to a remote hub over HTTPS. The hub returns a ticket and the selected game server’s certificate. The client uses that certificate to open a direct QUIC connection to the server. The server simulates movement from player inputs and sends back snapshots so the client can correct its predictions.
 
@@ -126,7 +126,7 @@ flowchart LR
 
 [Hosting and Docker](tools/README.md#online-play) · [Browser client](tools/README.md#browser-client) · [Development guide](tools/README.md)
 
-### Basic Ranked Match Making
+## Ranked Match Making
 
 **Only 5v5 Competitive is ranked.** Each account starts at 1500 Elo. The hub finds ten human players whose ratings fit everyone’s search limit. It compares all 252 ways to assign five players to one side and chooses the split with the closest team averages. Players vote on the map.
 
