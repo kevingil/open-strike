@@ -1,5 +1,8 @@
 //! Opt-in native rendering diagnostics. No OS input injection or external UI automation.
-use crate::game::GameState;
+use crate::game::{
+    hub::{HubClient, HubEvent, HubRequest, HubSession},
+    GameState,
+};
 use bevy::{
     prelude::*,
     render::view::screenshot::{save_to_disk, Screenshot},
@@ -600,7 +603,18 @@ fn capture_kills(
 #[derive(Component)]
 struct Telemetry;
 
+#[derive(Default)]
+struct RatingDisplay {
+    account: Option<i64>,
+    refresh_at: f64,
+    label: String,
+}
+
 fn telemetry(
+    client: Option<ResMut<HubClient>>,
+    session: Res<HubSession>,
+    mut events: EventReader<HubEvent>,
+    mut rating: Local<RatingDisplay>,
     mut commands: Commands,
     keys: Res<ButtonInput<KeyCode>>,
     time: Res<Time<Real>>,
@@ -641,6 +655,30 @@ fn telemetry(
     if !*visible {
         return;
     }
+    let account = session
+        .account()
+        .filter(|_| session.logged_in())
+        .map(|a| a.id);
+    if rating.account != account {
+        *rating = RatingDisplay {
+            account,
+            ..default()
+        };
+    }
+    if let (Some(id), Some(mut client)) = (account, client) {
+        if time.elapsed_secs_f64() >= rating.refresh_at {
+            client.request(HubRequest::Rating, "GET", "/v1/ranked/me".into(), None);
+            rating.refresh_at = time.elapsed_secs_f64() + 10.;
+        }
+        for event in events.read() {
+            if let (HubRequest::Rating, Ok(v)) = (&event.request, &event.result) {
+                if v["account_id"].as_i64() == Some(id) {
+                    rating.label =
+                        format!("\nRanked Elo  {}    /    {} matches", v["elo"], v["games"]);
+                }
+            }
+        }
+    }
     frames.push(time.delta_secs() * 1000.);
     if frames.len() < 30 {
         return;
@@ -651,6 +689,7 @@ fn telemetry(
                 "{:?}   /   {}   /   {}\n{:.0} FPS    {:.1} ms    p95 {:.1} ms\n{} actors    {} navigation nodes",
                 state.get(), config.map.name(), config.mode.name(), 1000. / summary.avg_ms.max(0.01),
                 summary.avg_ms, summary.p95_ms, actors.iter().count(), nav.positions.len());
+            text.push_str(&rating.label);
         }
     }
     frames.clear();
