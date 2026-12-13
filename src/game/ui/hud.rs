@@ -470,7 +470,7 @@ fn update(
                         "RED  {}   /   {}  BLUE     •     {}",
                         session.score[0],
                         session.score[1],
-                        round.status(actor.team)
+                        round.status(actor.team, actor.slot)
                     ),
                     _ => format!("{} : {}", session.score[0], session.score[1]),
                 },

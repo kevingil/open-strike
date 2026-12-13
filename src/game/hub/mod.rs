@@ -175,6 +175,7 @@ pub struct RankedSearch {
     next_poll: Option<f64>,
     pub started: f64,
     pub assigned: bool,
+    pub queued: u64,
 }
 
 /// A match the hub told us to join; consumed by `start_pending_match`.
@@ -183,6 +184,7 @@ pub struct PendingMatch {
     pub host: String,
     pub port: u16,
     pub ticket: String,
+    pub certificate: Vec<u8>,
     pub mode: GameMode,
     pub map: MapId,
     pub server_id: String,
@@ -204,6 +206,8 @@ pub struct HubClient {
     username: Option<String>,
     tx: Sender<HubEvent>,
     rx: Mutex<Receiver<HubEvent>>,
+    #[cfg(not(target_arch = "wasm32"))]
+    agent: Result<ureq::Agent, String>,
     device_label: String,
     pub in_flight: usize,
     db: LocalDb,
@@ -214,6 +218,8 @@ impl HubClient {
         let (tx, rx) = channel();
         let host = std::env::var("HOSTNAME").unwrap_or_else(|_| "desktop".into());
         Self {
+            #[cfg(not(target_arch = "wasm32"))]
+            agent: crate::game::net::hub_agent(&url, false),
             url,
             session,
             username,
@@ -261,12 +267,23 @@ impl HubClient {
             return;
         }
         #[cfg(not(target_arch = "wasm32"))]
+        let agent = match &self.agent {
+            Ok(agent) => agent.clone(),
+            Err(message) => {
+                let _ = tx.send(HubEvent {
+                    request,
+                    result: Err(HubError {
+                        code: "transport".into(),
+                        message: message.clone(),
+                        transport: true,
+                    }),
+                });
+                return;
+            }
+        };
+        #[cfg(not(target_arch = "wasm32"))]
         IoTaskPool::get()
             .spawn(async move {
-                let agent = ureq::AgentBuilder::new()
-                    .timeout_connect(std::time::Duration::from_secs(3))
-                    .timeout(std::time::Duration::from_secs(60))
-                    .build();
                 let mut req = agent.request(method, &url);
                 if let Some(token) = token {
                     req = req.set("Authorization", &format!("Bearer {token}"));
@@ -413,6 +430,7 @@ impl HubClient {
             started: now,
             next_poll: None,
             assigned: false,
+            queued: 1,
         }
     }
     pub fn cancel_ranked(&mut self, forms: &mut HubForms) {
@@ -548,6 +566,7 @@ fn apply_events(
             if let Ok(value) = &event.result {
                 if let Some(status) = value["status"].as_str() {
                     search.assigned = status == "starting";
+                    search.queued = value["queued"].as_u64().unwrap_or(1);
                     search.next_poll = Some(now + 1.);
                     continue;
                 }
@@ -701,6 +720,8 @@ fn apply_events(
                 commands.insert_resource(PendingMatch {
                     host: server["host"].as_str().unwrap_or("127.0.0.1").to_string(),
                     port: server["port"].as_u64().unwrap_or(27015) as u16,
+                    certificate: serde_json::from_value(server["certificate"].clone())
+                        .unwrap_or_default(),
                     ticket: value["ticket"].as_str().unwrap_or_default().to_string(),
                     mode: server["mode"]
                         .as_str()
@@ -818,7 +839,13 @@ fn start_pending_match(
         .as_ref()
         .and_then(|c| c.username().map(str::to_string))
         .unwrap_or_else(|| "PLAYER".into());
-    match ClientNet::connect(&pending.host, pending.port, pending.ticket.clone(), name) {
+    match ClientNet::connect(
+        &pending.host,
+        pending.port,
+        pending.ticket.clone(),
+        name,
+        pending.certificate.clone(),
+    ) {
         Ok(net) => {
             config.mode = pending.mode.clone();
             config.map = pending.map.clone();

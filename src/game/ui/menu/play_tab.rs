@@ -292,6 +292,10 @@ fn details(config: Res<GameConfig>, mut labels: Query<&mut Text, With<MatchDetai
         _ => format!("{size}v{size}   /   Elimination rounds"),
     };
     for mut text in &mut labels {
+        if config.mode == GameMode::Competitive {
+            **text = format!("{}   /   5v5   /   First to 7, win by 2", config.map.name());
+            continue;
+        }
         **text = format!(
             "{}   /   {format}   /   {} bots",
             config.map.name(),
@@ -400,7 +404,12 @@ fn online_buttons(
             client.cancel_ranked(&mut forms);
             return;
         }
-        if !config.mode.online() || !session.logged_in() || !health.online || forms.busy {
+        if (*kind == FindMatch::Ranked) != (config.mode == GameMode::Competitive)
+            || !config.mode.online()
+            || !session.logged_in()
+            || !health.online
+            || forms.busy
+        {
             continue;
         }
         forms.busy = true;
@@ -437,7 +446,6 @@ fn online_status(
         match config.mode {
             GameMode::ArmsRace => "Advance with each elimination. Melee eliminations set your opponent back one stage.",
             GameMode::Rescue => "Guard the crew or escort them to the exit. Follow the gold radar marker.",
-            GameMode::Competitive => "Hold or reclaim a site. F6 tactical timeout  •  Hold F8 to surrender.",
             GameMode::Wingman => "Win five rounds at a single site. Teams switch sides after four rounds.",
             _ => "Stand inside an uncontested site to establish or reclaim a link.",
         }.into()
@@ -451,7 +459,8 @@ fn online_status(
             "Ranked match found • Starting server…".into()
         } else {
             format!(
-                "Searching for ranked players   {:02}:{:02}   /   Map by preference",
+                "Ranked 5v5   /   {} queued   /   {:02}:{:02}   /   Map by vote",
+                search.queued,
                 secs / 60,
                 secs % 60
             )
@@ -462,6 +471,8 @@ fn online_status(
         "Sign in from the sidebar to play online".to_string()
     } else if let Some(error) = &forms.error {
         error.clone()
+    } else if config.mode == GameMode::Competitive {
+        "Ranked 5v5   /   Plant or defuse   /   Ten players required".into()
     } else {
         String::new()
     };
@@ -481,7 +492,7 @@ fn online_status(
         } else {
             MUTED.with_alpha(0.35)
         };
-        node.display = if config.mode.online() {
+        node.display = if config.mode.online() && ranked == (config.mode == GameMode::Competitive) {
             Display::Flex
         } else {
             Display::None

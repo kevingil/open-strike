@@ -1,8 +1,8 @@
 //! strike-hub: accounts, sessions, friends, presence and the match server registry.
 //!
-//! One binary, one SQLite file, plain HTTP. Everything an operator needs is reachable
-//! from the game client; there is no web UI.
+//! One binary and one SQLite file. Serve HTTPS directly or behind a TLS proxy.
 mod ranked;
+mod tls;
 use argon2::{
     password_hash::{rand_core::OsRng, PasswordHash, PasswordHasher, PasswordVerifier, SaltString},
     Argon2,
@@ -159,6 +159,17 @@ fn migrate(db: &Connection) {
         );",
     )
     .expect("migrations apply");
+    if !db
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM pragma_table_info('servers') WHERE name='certificate')",
+            [],
+            |r| r.get::<_, bool>(0),
+        )
+        .unwrap()
+    {
+        db.execute("ALTER TABLE servers ADD COLUMN certificate BLOB", [])
+            .expect("match certificate");
+    }
 }
 
 #[derive(Clone, Serialize)]
@@ -804,6 +815,7 @@ struct RegisterServerBody {
     mode: String,
     map: String,
     max_players: u32,
+    certificate: Vec<u8>,
 }
 
 async fn server_register(
@@ -811,12 +823,24 @@ async fn server_register(
     Json(body): Json<RegisterServerBody>,
 ) -> Result<Json<Value>, HubError> {
     require_server_key(&hub, &body.server_id, &body.key)?;
+    let valid = if body.server_id.starts_with("ranked-") {
+        body.mode == "competitive" && body.max_players == 10
+    } else {
+        matches!(body.mode.as_str(), "dm" | "tdm")
+    };
+    if !valid || body.certificate.is_empty() || body.certificate.len() > 4096 {
+        return Err(err(
+            StatusCode::BAD_REQUEST,
+            "server",
+            "Invalid match configuration",
+        ));
+    }
     let db = hub.db.lock().unwrap();
     db.execute(
-        "INSERT INTO servers (server_id, host, port, mode, map, phase, players, max_players, started_at, last_heartbeat)
-         VALUES (?1, ?2, ?3, ?4, ?5, 'warmup', 0, ?6, ?7, ?7)
-         ON CONFLICT(server_id) DO UPDATE SET host = ?2, port = ?3, mode = ?4, map = ?5, max_players = ?6, last_heartbeat = ?7",
-        params![body.server_id, body.host, body.port, body.mode, body.map, body.max_players, now()],
+        "INSERT INTO servers (server_id, host, port, mode, map, phase, players, max_players, started_at, last_heartbeat, certificate)
+         VALUES (?1, ?2, ?3, ?4, ?5, 'warmup', 0, ?6, ?7, ?7, ?8)
+         ON CONFLICT(server_id) DO UPDATE SET host = ?2, port = ?3, mode = ?4, map = ?5, max_players = ?6, last_heartbeat = ?7, certificate = ?8, phase = 'warmup', players=0",
+        params![body.server_id, body.host, body.port, body.mode, body.map, body.max_players, now(),body.certificate],
     )
     .unwrap();
     Ok(Json(json!({ "ok": true })))
@@ -956,13 +980,13 @@ async fn server_report(
 
 fn server_rows(db: &Connection) -> Vec<Value> {
     let mut stmt = db
-        .prepare("SELECT server_id, host, port, mode, map, phase, players, max_players FROM servers WHERE last_heartbeat > ?1")
+        .prepare("SELECT server_id, host, port, mode, map, phase, players, max_players, certificate FROM servers WHERE last_heartbeat > ?1 AND certificate IS NOT NULL")
         .unwrap();
     stmt.query_map(params![now() - HEARTBEAT_TTL], |r| {
         Ok(json!({
             "server_id": r.get::<_, String>(0)?, "host": r.get::<_, String>(1)?, "port": r.get::<_, i64>(2)?,
             "mode": r.get::<_, String>(3)?, "map": r.get::<_, String>(4)?, "phase": r.get::<_, String>(5)?,
-            "players": r.get::<_, i64>(6)?, "max_players": r.get::<_, i64>(7)?,
+            "players": r.get::<_, i64>(6)?, "max_players": r.get::<_, i64>(7)?, "certificate":r.get::<_,Vec<u8>>(8)?,
         }))
     })
     .unwrap()
@@ -1411,9 +1435,14 @@ async fn main() {
         );
         return;
     }
-    let listen = std::env::var("STRIKE_HUB_LISTEN").unwrap_or_else(|_| "0.0.0.0:7777".into());
-    let hub_url = std::env::var("STRIKE_HUB_URL")
-        .unwrap_or_else(|_| format!("http://127.0.0.1:{}", listen.rsplit(':').next().unwrap()));
+    let listen = std::env::var("STRIKE_HUB_LISTEN").unwrap_or_else(|_| "127.0.0.1:7777".into());
+    let hub_url = std::env::var("STRIKE_HUB_URL").unwrap_or_else(|_| {
+        format!(
+            "{}://127.0.0.1:{}",
+            if tls::configured() { "https" } else { "http" },
+            listen.rsplit(':').next().unwrap()
+        )
+    });
     let first_port: u16 = std::env::var("STRIKE_RANKED_PORT")
         .unwrap_or_else(|_| "27016".into())
         .parse()
@@ -1426,13 +1455,10 @@ async fn main() {
     let hub = Hub {
         db: Arc::new(Mutex::new(db)),
         name: std::env::var("STRIKE_HUB_NAME").unwrap_or_else(|_| "Open Strike Hub".into()),
-        server_key: std::env::var("STRIKE_SERVER_KEY").unwrap_or_else(|_| {
-            let key = token();
-            println!(
-                "hub: generated STRIKE_SERVER_KEY={key} (set it to run match servers separately)"
-            );
-            key
-        }),
+        server_key: std::env::var("STRIKE_SERVER_KEY")
+            .ok()
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(token),
         server_bin: std::env::var("STRIKE_SERVER_BIN").ok(),
         ranked_bin: std::env::var("STRIKE_RANKED_BIN")
             .or_else(|_| std::env::var("STRIKE_SERVER_BIN"))
@@ -1499,5 +1525,5 @@ async fn main() {
         hub.name
     );
     let listener = tokio::net::TcpListener::bind(&listen).await.expect("bind");
-    axum::serve(listener, app).await.unwrap();
+    tls::serve(listener, app).await;
 }

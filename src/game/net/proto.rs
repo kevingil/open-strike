@@ -1,4 +1,4 @@
-//! Wire types. Plain UDP datagrams, bincode encoded. Inputs and snapshots are
+//! Wire types. QUIC messages, bincode encoded. Inputs and snapshots are
 //! idempotent so nothing needs reliable delivery; events ride along in snapshots
 //! with sequence numbers and the client deduplicates them.
 use crate::game::{
@@ -9,15 +9,15 @@ use crate::game::{
 use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
 
-pub const PROTOCOL_VERSION: u16 = 2;
+pub const PROTOCOL_VERSION: u16 = 3;
 pub const MAX_DATAGRAM: usize = 60_000;
 /// Snapshots and inputs both go once per fixed tick.
 pub const TICK_HZ: f64 = 64.0;
 pub const CLIENT_TIMEOUT_SECS: f32 = 15.0;
 pub const EVENT_HISTORY: usize = 64;
 
-// A bincode tuple puts the original v2 message first. Its decoder permits
-// trailing bytes, so older peers can read Join and Welcome without the kit.
+// The kit follows Join and Welcome. Decode the common message first, then
+// read the optional trailing kit for these two message types.
 #[derive(Clone, Copy, Serialize, Deserialize)]
 pub(super) struct KitCodes {
     gun: u8,
@@ -74,14 +74,11 @@ pub enum ClientMessage {
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]
 pub struct PlayerInput {
     pub seq: u32,
-    /// The respawn generation this input was produced for; the server ignores
-    /// client positions until the client has seen its latest respawn.
+    /// Only apply actions for the current life.
     pub respawn_ack: u32,
-    pub position: Vec3,
-    pub velocity: Vec3,
     pub yaw: f32,
     pub pitch: f32,
-    pub height: f32,
+    pub interact: bool,
     pub movement: Vec3,
     pub crouch: bool,
     pub sprint: bool,
@@ -117,6 +114,7 @@ pub enum ServerMessage {
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]
 pub struct Snapshot {
+    pub round: Option<crate::game::matchplay::rounds::RoundState>,
     pub tick: u32,
     pub elapsed: f32,
     pub score: [u32; 2],
@@ -128,6 +126,7 @@ pub struct Snapshot {
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct ActorState {
+    pub input_ack: u32,
     pub net_id: u32,
     pub slot: u8,
     pub name: String,

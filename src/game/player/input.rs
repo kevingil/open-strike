@@ -32,6 +32,7 @@ pub fn human_input(
         input.jump = false;
         input.crouch = false;
         input.sprint = false;
+        intent.interact = false;
         intent.fire = false;
         intent.reload = false;
         intent.selection = None;
@@ -48,6 +49,7 @@ pub fn human_input(
     input.crouch = keys.pressed(KeyCode::ControlLeft);
     input.jump = keys.pressed(KeyCode::Space);
     input.fly = false;
+    intent.interact = keys.pressed(KeyCode::KeyE);
     intent.fire = mouse.pressed(MouseButton::Left);
     intent.reload |= keys.just_pressed(KeyCode::KeyR);
     if keys.just_pressed(KeyCode::Digit1) {

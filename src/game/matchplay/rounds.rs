@@ -1,4 +1,4 @@
-//! Local objective rounds. Teams retain their colors and scores when roles swap.
+//! Objective rounds shared by the offline game and dedicated server. Teams retain their colors and scores when roles swap.
 use super::{ActorIntent, Combatant, MatchSession, SpawnLayout, Team, Winner};
 use crate::game::{
     bots::{navigation::Navigation, BotController},
@@ -24,7 +24,7 @@ pub(crate) mod crew;
 pub struct RoundPlugin;
 
 fn active(config: Res<GameConfig>, role: Res<NetRole>) -> bool {
-    config.mode.rounds() && !role.online()
+    config.mode.rounds() && !role.is_client()
 }
 
 fn live(round: Res<RoundState>) -> bool {
@@ -43,7 +43,7 @@ impl Plugin for RoundPlugin {
             .configure_sets(
                 FixedUpdate,
                 (
-                    SimulationSet::Intent.run_if(live),
+                    SimulationSet::Intent.run_if(live.or(|role: Res<NetRole>| role.online())),
                     SimulationSet::Movement.run_if(live),
                     PhysicsSet::StepSimulation.run_if(live),
                     SimulationSet::Combat.run_if(live),
@@ -68,16 +68,17 @@ impl Plugin for RoundPlugin {
                 Update,
                 (draw, crew::present)
                     .run_if(in_state(GameState::Playing))
-                    .run_if(active),
+                    .run_if(|config: Res<GameConfig>| config.mode.rounds()),
             );
         }
     }
 }
 
 /// Every bot assignment is a connected floor position within the same zone.
-#[derive(Default, Clone)]
+#[derive(Default, Clone, Debug, serde::Serialize, serde::Deserialize)]
 struct Zone {
     center: Vec3,
+    #[serde(skip)]
     pads: Vec<Vec3>,
 }
 
@@ -111,8 +112,9 @@ impl Zone {
     }
 }
 
-#[derive(Default, Resource)]
+#[derive(Default, Resource, Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct RoundState {
+    bomb: Option<Bomb>,
     pub number: u32,
     pub target: u32,
     pub remaining: f32,
@@ -123,6 +125,7 @@ pub struct RoundState {
     contested: bool,
     linked: bool,
     rescue: bool,
+    #[serde(skip)]
     escort: Option<Entity>,
     swapped: bool,
     break_time: f32,
@@ -182,10 +185,11 @@ impl RoundState {
 
     pub fn bot_goal(&self, team: Team, slot: usize) -> Option<Vec3> {
         self.destination(team, slot)
+            .filter(|zone| !zone.pads.is_empty())
             .map(|zone| zone.pads[slot % zone.pads.len()])
     }
 
-    pub fn status(&self, team: Team) -> String {
+    pub fn status(&self, team: Team, slot: usize) -> String {
         if self.concede > 0.0 {
             return format!("Surrender • Hold F8 {:.1}s", 2.0 - self.concede);
         }
@@ -196,6 +200,34 @@ impl RoundState {
             return format!("{} • {:.0}s", self.announcement, self.break_time.ceil());
         }
         let attacking = team == self.offense();
+        if let Some(bomb) = &self.bomb {
+            let role = if attacking { "T" } else { "CT" };
+            let task = if self.linked {
+                if attacking {
+                    "Bomb planted • Defend site"
+                } else {
+                    "Bomb planted • Hold E to defuse"
+                }
+            } else if !attacking {
+                "Defend A and B"
+            } else if bomb.carrier == Some(slot) {
+                "You have the bomb • Hold E at a site"
+            } else if bomb.carrier.is_some() {
+                "Escort carrier"
+            } else {
+                "Recover dropped bomb"
+            };
+            let mut status = format!("{role} • {task}");
+            if bomb.user == Some(slot) {
+                let duration = if self.linked { RECOVER } else { CAPTURE };
+                status = format!(
+                    "{role} • {}  {:.0}%",
+                    if self.linked { "Defusing" } else { "Planting" },
+                    100. * self.progress / duration
+                );
+            }
+            return status;
+        }
         let task = if self.escort.is_some() {
             if attacking {
                 "Intercept escort"
@@ -245,6 +277,7 @@ impl RoundState {
         } else {
             105.0
         };
+        self.bomb = None;
         self.rescue = *mode == GameMode::Rescue;
         self.progress = 0.0;
         self.contested = false;
@@ -295,6 +328,7 @@ impl RoundState {
         &mut self,
         dt: f32,
         living: &[(Entity, Team, Vec3)],
+        participants: &[Participant],
     ) -> Option<(Team, &'static str)> {
         let attack = self.offense();
         let defense = other(attack);
@@ -309,10 +343,22 @@ impl RoundState {
         self.remaining = (self.remaining - dt).max(0.0);
         if self.remaining == 0.0 {
             return Some(if self.linked || self.rescue {
-                (attack, if self.linked { "Link complete" } else { "Time" })
+                (
+                    attack,
+                    if self.bomb.is_some() {
+                        "Bomb timer expired"
+                    } else if self.linked {
+                        "Link complete"
+                    } else {
+                        "Time"
+                    },
+                )
             } else {
                 (defense, "Time")
             });
+        }
+        if self.bomb.is_some() {
+            return self.bomb_tick(dt, participants);
         }
         let occupants = |zone: &Zone, team| {
             living
@@ -380,7 +426,8 @@ impl RoundState {
     }
 }
 
-fn tick(
+pub(crate) fn tick(
+    role: Res<NetRole>,
     mut commands: Commands,
     time: Res<Time>,
     keys: Res<ButtonInput<KeyCode>>,
@@ -402,7 +449,7 @@ fn tick(
         Option<&mut BotController>,
     )>,
 ) {
-    if !session.result.is_empty() || actors.is_empty() {
+    if session.waiting || !session.result.is_empty() || actors.is_empty() {
         return;
     }
     let dt = time.delta_secs();
@@ -461,7 +508,7 @@ fn tick(
         }
         return;
     }
-    if ranked {
+    if ranked && !role.online() {
         if keys.pressed(KeyCode::F8) {
             round.concede += dt;
             if round.concede >= 2.0 {
@@ -488,6 +535,7 @@ fn tick(
     }
     session.elapsed += dt;
     let mut living = Vec::new();
+    let mut participants = Vec::new();
     for (entity, mut actor, transform, mut velocity, mut input, controller, _, mut intent, _) in
         &mut actors
     {
@@ -498,6 +546,14 @@ fn tick(
             actor.deaths += 1;
         }
         if actor.alive() {
+            if role.is_server() && ranked {
+                participants.push(Participant {
+                    slot: actor.slot,
+                    team: actor.team,
+                    feet: transform.translation - Vec3::Y * controller.height * 0.5,
+                    using: intent.interact && !intent.fire,
+                });
+            }
             living.push((
                 entity,
                 actor.team,
@@ -521,7 +577,21 @@ fn tick(
         round.timeout = 0.0;
         return;
     }
-    let Some((winner, reason)) = round.resolve(dt, &living) else {
+    if ranked && role.is_server() && round.bomb.is_none() {
+        let side = round.offense();
+        if let Some(p) = participants
+            .iter()
+            .filter(|p| p.team == side)
+            .min_by_key(|p| p.slot)
+        {
+            round.bomb = Some(Bomb {
+                carrier: Some(p.slot),
+                position: p.feet,
+                user: None,
+            });
+        }
+    }
+    let Some((winner, reason)) = round.resolve(dt, &living, &participants) else {
         return;
     };
     session.score[winner.index()] += 1;
@@ -558,6 +628,7 @@ fn draw(
     round: Res<RoundState>,
     time: Res<Time>,
     transforms: Query<&Transform, With<Combatant>>,
+    local: Query<&Combatant, With<crate::game::player::player::LocalPlayer>>,
 ) {
     if round.break_time > 0.0 || round.sites.is_empty() || crate::game::dev_flag("CSRS_HIDE_HUD") {
         return;
@@ -566,6 +637,19 @@ fn draw(
     let mint = Color::srgb(0.21, 1.0, 0.81);
     let gold = Color::srgb(1.0, 0.68, 0.16);
     let crimson = Color::srgb(1.0, 0.24, 0.35);
+    if let Some(bomb) = &round.bomb {
+        if round.linked
+            || (bomb.carrier.is_none() && local.single().is_ok_and(|p| p.team == round.offense()))
+        {
+            let color = if round.linked { crimson } else { mint };
+            gizmos.cuboid(
+                Transform::from_translation(bomb.position + Vec3::Y * 0.22)
+                    .with_scale(Vec3::new(0.58, 0.44, 0.38)),
+                color,
+            );
+            gizmos.line(bomb.position, bomb.position + Vec3::Y * 2., color);
+        }
+    }
     let mut marker = |center: Vec3, color: Color| {
         let floor = center + Vec3::Y * 0.06;
         let rotation = Quat::from_rotation_x(-std::f32::consts::FRAC_PI_2);
@@ -610,5 +694,72 @@ fn draw(
                 },
             );
         }
+    }
+}
+
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+struct Bomb {
+    carrier: Option<usize>,
+    position: Vec3,
+    user: Option<usize>,
+}
+
+struct Participant {
+    slot: usize,
+    team: Team,
+    feet: Vec3,
+    using: bool,
+}
+
+impl RoundState {
+    fn bomb_tick(&mut self, dt: f32, players: &[Participant]) -> Option<(Team, &'static str)> {
+        let attack = self.offense();
+        let bomb = self.bomb.as_mut()?;
+        // A dropped objective remains at the last living position. Only the
+        // attacking team can recover it, and progress belongs to one player.
+        let user = if self.linked {
+            players
+                .iter()
+                .filter(|p| p.team != attack && p.using && p.feet.distance(bomb.position) <= 1.6)
+                .min_by_key(|p| (Some(p.slot) != bomb.user, p.slot))
+                .map(|p| p.slot)
+        } else {
+            let carrier = players
+                .iter()
+                .find(|p| Some(p.slot) == bomb.carrier)
+                .or_else(|| {
+                    players
+                        .iter()
+                        .filter(|p| p.team == attack && p.feet.distance(bomb.position) <= 1.4)
+                        .min_by_key(|p| p.slot)
+                });
+            bomb.carrier = carrier.map(|p| p.slot);
+            carrier.and_then(|p| {
+                bomb.position = p.feet;
+                let site = self.sites.iter().position(|site| site.contains(p.feet))?;
+                if site != self.selected {
+                    self.progress = 0.;
+                    self.selected = site;
+                }
+                p.using.then_some(p.slot)
+            })
+        };
+        if bomb.user != user || user.is_none() {
+            self.progress = 0.;
+        }
+        bomb.user = user;
+        user?;
+        self.progress += dt;
+        if self.linked && self.progress >= RECOVER {
+            return Some((other(attack), "Bomb defused"));
+        }
+        if !self.linked && self.progress >= CAPTURE {
+            self.linked = true;
+            self.remaining = 30.;
+            self.progress = 0.;
+            bomb.carrier = None;
+            bomb.user = None;
+        }
+        None
     }
 }

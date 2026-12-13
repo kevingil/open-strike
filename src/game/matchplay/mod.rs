@@ -175,6 +175,7 @@ impl Combatant {
 
 #[derive(Component, Default)]
 pub struct ActorIntent {
+    pub interact: bool,
     pub fire: bool,
     pub reload: bool,
     pub selection: Option<crate::game::weapons::WeaponSelection>,

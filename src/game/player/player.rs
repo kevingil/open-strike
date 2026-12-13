@@ -112,8 +112,8 @@ pub fn spawn_actor(
     let (feet, yaw) = spawn.placement;
     let center = feet + Vec3::Y * (BODY_HEIGHT * 0.5 + 0.03);
     let local = spawn.kind == ActorKind::LocalHuman;
-    // Server-owned mirrors and remote players are placed, not integrated.
-    let body_type = if matches!(spawn.kind, ActorKind::Remote | ActorKind::Puppet) {
+    // Only visual mirrors bypass the simulation. Server players use real collision bodies.
+    let body_type = if spawn.kind == ActorKind::Puppet {
         RigidBody::KinematicPositionBased
     } else {
         RigidBody::Dynamic
