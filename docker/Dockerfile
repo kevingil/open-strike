@@ -28,7 +28,6 @@ WORKDIR /app
 COPY --from=hub-build /out/strike-hub /app/strike-hub
 ENV STRIKE_HUB_DB=/data/hub.db \
     STRIKE_HUB_LISTEN=0.0.0.0:7777 \
-    STRIKE_SERVER_KEY=dev \
     STRIKE_SERVER_HOST=127.0.0.1
 EXPOSE 7777
 VOLUME /data
@@ -59,8 +58,7 @@ COPY assets/maps /app/assets/maps
 COPY assets/audio/generated /app/assets/audio/generated
 COPY assets/config /app/assets/config
 COPY assets/fonts /app/assets/fonts
-ENV STRIKE_SERVER_KEY=dev \
-    WGPU_BACKEND=vulkan \
+ENV WGPU_BACKEND=vulkan \
     WGPU_POWER_PREF=low
 EXPOSE 27015/udp
 CMD ["./open-strike-server", "--hub", "http://hub:7777", "--port", "27015", "--advertise", "127.0.0.1", "--mode", "tdm", "--map", "dust2", "--bots", "6"]
@@ -83,7 +81,6 @@ RUN chmod +x /app/entrypoint-stack.sh
 ENV STRIKE_HUB_DB=/data/hub.db \
     STRIKE_HUB_LISTEN=0.0.0.0:7777 \
     STRIKE_HUB_URL=http://127.0.0.1:7777 \
-    STRIKE_SERVER_KEY=dev \
     STRIKE_SERVER_HOST=127.0.0.1 \
     STRIKE_SERVER_BIND=0.0.0.0 \
     STRIKE_SERVER_PORT=27015 \

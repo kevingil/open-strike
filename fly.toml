@@ -1,8 +1,8 @@
 # One Fly Machine with the hub, casual server and a dedicated ranked port.
 # Allocate a dedicated IPv4, then set STRIKE_SERVER_HOST to that address:
 #   fly ips allocate-v4
-#   fly secrets set STRIKE_SERVER_KEY=change-me STRIKE_SERVER_HOST=<dedicated-ipv4>
-# Clients: STRIKE_HUB_URL=http://<dedicated-ipv4>:7777
+#   fly secrets set STRIKE_SERVER_HOST=<dedicated-ipv4>
+# Clients: STRIKE_HUB_URL=https://open-strike.fly.dev
 
 app = "open-strike"
 primary_region = "iad"
@@ -14,6 +14,7 @@ primary_region = "iad"
 [env]
   STRIKE_HUB_DB = "/data/hub.db"
   STRIKE_HUB_LISTEN = "0.0.0.0:7777"
+  STRIKE_PRIVATE_HTTP = "1"
   STRIKE_HUB_URL = "http://127.0.0.1:7777"
   STRIKE_HUB_NAME = "Open Strike Hub"
   STRIKE_SERVER_BIND = "fly-global-services"
@@ -37,7 +38,8 @@ primary_region = "iad"
   min_machines_running = 1
 
   [[services.ports]]
-    port = 7777
+    port = 443
+    handlers = ["tls", "http"]
 
   [[services.http_checks]]
     interval = "15s"

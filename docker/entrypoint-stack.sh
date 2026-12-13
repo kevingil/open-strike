@@ -9,6 +9,10 @@ export WGPU_BACKEND="${WGPU_BACKEND:-vulkan}"
 export WGPU_POWER_PREF="${WGPU_POWER_PREF:-low}"
 
 HUB_URL="${STRIKE_HUB_URL:-http://127.0.0.1:7777}"
+export STRIKE_SERVER_KEY="${STRIKE_SERVER_KEY:-$(od -An -N32 -tx1 /dev/urandom | tr -d ' \n')}"
+if [ -n "${STRIKE_HUB_CA:-}" ]; then
+    export CURL_CA_BUNDLE="$STRIKE_HUB_CA"
+fi
 ADVERTISE="${STRIKE_SERVER_HOST:-127.0.0.1}"
 PORT="${STRIKE_SERVER_PORT:-27015}"
 MODE="${STRIKE_SERVER_MODE:-tdm}"
